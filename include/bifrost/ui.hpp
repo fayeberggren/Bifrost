@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace wal::ui {
+namespace bifrost::ui {
 
 struct Vec2 {
     float x = 0.0f;
@@ -126,4 +126,4 @@ private:
     void clippedText(Rect bounds, float startX, std::string_view value, TextStyle style);
 };
 
-} // namespace wal::ui
+} // namespace bifrost::ui

@@ -1,4 +1,4 @@
-#include "wal/ui.hpp"
+#include "bifrost/ui.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +12,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-namespace wal::ui {
+namespace bifrost::ui {
 namespace {
 
 struct FcPatternDeleter {
@@ -668,4 +668,4 @@ void Canvas::strokeRect(Rect rect, float thickness, Color color)
     fillRect({rect.x + rect.width - thickness, rect.y, thickness, rect.height}, color);
 }
 
-} // namespace wal::ui
+} // namespace bifrost::ui

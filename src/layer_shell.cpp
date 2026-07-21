@@ -1,6 +1,6 @@
-#include "wal/layer_shell.hpp"
+#include "bifrost/layer_shell.hpp"
 
-namespace wal {
+namespace bifrost {
 
 namespace {
 
@@ -145,4 +145,4 @@ void zwlr_layer_surface_v1_destroy(zwlr_layer_surface_v1* surface)
     wl_proxy_marshal_flags(proxy, 7, nullptr, wl_proxy_get_version(proxy), WL_MARSHAL_FLAG_DESTROY);
 }
 
-} // namespace wal
+} // namespace bifrost

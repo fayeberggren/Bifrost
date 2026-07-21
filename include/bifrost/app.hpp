@@ -3,9 +3,9 @@
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #include <vulkan/vulkan.h>
 
-#include "wal/layer_shell.hpp"
-#include "wal/ui.hpp"
-#include "wal/config.hpp"
+#include "bifrost/layer_shell.hpp"
+#include "bifrost/ui.hpp"
+#include "bifrost/config.hpp"
 
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon.h>
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace wal {
+namespace bifrost {
 
 struct QueueFamilyIndices {
     std::optional<uint32_t> graphicsFamily;
@@ -321,4 +321,4 @@ private:
     void dispatchWaylandEvents(int timeoutMilliseconds);
 };
 
-} // namespace wal
+} // namespace bifrost

@@ -1,4 +1,4 @@
-#include "wal/config.hpp"
+#include "bifrost/config.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace wal {
+namespace bifrost {
 namespace {
 
 std::string trim(std::string_view value)
@@ -347,12 +347,12 @@ void applyValue(Config& config, std::string_view section, std::string_view key, 
 std::filesystem::path configPath()
 {
     if (const char* configHome = std::getenv("XDG_CONFIG_HOME"); configHome != nullptr && *configHome != '\0') {
-        return std::filesystem::path(configHome) / "wal/config.toml";
+        return std::filesystem::path(configHome) / "bifrost/config.toml";
     }
     if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-        return std::filesystem::path(home) / ".config/wal/config.toml";
+        return std::filesystem::path(home) / ".config/bifrost/config.toml";
     }
-    return "wal.toml";
+    return "bifrost.toml";
 }
 
 Config loadConfig()
@@ -394,4 +394,4 @@ const Config& config()
     return loadedConfig;
 }
 
-} // namespace wal
+} // namespace bifrost

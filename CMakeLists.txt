@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(wal
+project(bifrost
     VERSION 1.0.0
     LANGUAGES CXX
 )
@@ -16,7 +16,7 @@ pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 pkg_check_modules(GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
 pkg_check_modules(LIBRSVG REQUIRED IMPORTED_TARGET librsvg-2.0)
 
-add_executable(wal
+add_executable(bifrost
     src/app.cpp
     src/config.cpp
     src/io.cpp
@@ -25,10 +25,10 @@ add_executable(wal
     src/ui.cpp
 )
 
-target_compile_features(wal PRIVATE cxx_std_23)
-target_include_directories(wal PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_compile_features(bifrost PRIVATE cxx_std_23)
+target_include_directories(bifrost PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(
-    wal
+    bifrost
     PRIVATE
         Vulkan::Vulkan
         PkgConfig::WAYLAND_CLIENT
@@ -60,10 +60,10 @@ foreach(SHADER ${SHADER_SOURCES})
     list(APPEND SPIRV_SHADERS ${SPIRV_SHADER})
 endforeach()
 
-set(EMBEDDED_SHADER_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/wal/embedded_shaders.hpp")
+set(EMBEDDED_SHADER_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/bifrost/embedded_shaders.hpp")
 add_custom_command(
     OUTPUT "${EMBEDDED_SHADER_HEADER}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated/wal"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated/bifrost"
     COMMAND
         ${CMAKE_COMMAND}
         -DVERT_SHADER=${CMAKE_CURRENT_BINARY_DIR}/shaders/ui.vert.spv
@@ -74,10 +74,10 @@ add_custom_command(
     VERBATIM
 )
 
-add_custom_target(wal_embedded_shaders DEPENDS "${EMBEDDED_SHADER_HEADER}")
-add_dependencies(wal wal_embedded_shaders)
-target_sources(wal PRIVATE "${EMBEDDED_SHADER_HEADER}")
+add_custom_target(bifrost_embedded_shaders DEPENDS "${EMBEDDED_SHADER_HEADER}")
+add_dependencies(bifrost bifrost_embedded_shaders)
+target_sources(bifrost PRIVATE "${EMBEDDED_SHADER_HEADER}")
 
-install(TARGETS wal RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(TARGETS bifrost RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES LICENSE config.example.toml DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(DIRECTORY docs/ DESTINATION "${CMAKE_INSTALL_DOCDIR}")

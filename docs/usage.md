@@ -1,6 +1,6 @@
 # Usage
 
-`wal` opens an exclusive keyboard layer-shell overlay and presents a search field with matching desktop applications.
+Bifröst opens an exclusive keyboard layer-shell overlay and presents a search field with matching desktop applications.
 
 ## Launching
 
@@ -9,7 +9,7 @@ Build and run:
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-./build/wal
+./build/bifrost
 ```
 
 Only one instance is shown at a time. A second invocation exits successfully if the lock is already held.
@@ -91,13 +91,13 @@ Applications are loaded from `applications` directories under:
 - every directory in `$XDG_DATA_DIRS`
 - `/usr/local/share` and `/usr/share` when `$XDG_DATA_DIRS` is unset
 
-`wal` reads `.desktop` files recursively, keeps entries from `[Desktop Entry]`, ignores hidden and `NoDisplay` entries, and only includes `Type=Application` entries when a type is provided.
+Bifröst reads `.desktop` files recursively, keeps entries from `[Desktop Entry]`, ignores hidden and `NoDisplay` entries, and only includes `Type=Application` entries when a type is provided.
 
 Launch commands are executed through `/bin/sh -c` after desktop-entry field codes such as `%f` or `%u` are stripped. If the `.desktop` entry has a `Path`, the child process changes to that directory before executing the command. Entries with `Terminal=true` are opened through a terminal emulator before running the command.
 
 ## State Files
 
-State is written to `$XDG_STATE_HOME/wal` or `$HOME/.local/state/wal`.
+State is written to `$XDG_STATE_HOME/bifrost` or `$HOME/.local/state/bifrost`.
 
 | File | Purpose |
 | --- | --- |

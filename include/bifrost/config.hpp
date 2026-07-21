@@ -1,6 +1,6 @@
 #pragma once
 
-#include "wal/ui.hpp"
+#include "bifrost/ui.hpp"
 
 #include <array>
 #include <chrono>
@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <string>
 
-namespace wal {
+namespace bifrost {
 
 inline constexpr uint32_t defaultWindowWidth = 1280;
 inline constexpr uint32_t defaultWindowHeight = 720;
@@ -89,4 +89,4 @@ struct Config {
 [[nodiscard]] Config loadConfig();
 [[nodiscard]] const Config& config();
 
-} // namespace wal
+} // namespace bifrost

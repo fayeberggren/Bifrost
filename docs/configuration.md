@@ -1,18 +1,18 @@
 # Configuration
 
-`wal` loads a simple TOML-style config file at startup. Unknown sections and keys are ignored.
+Bifröst loads a simple TOML-style config file at startup. Unknown sections and keys are ignored.
 
 Config lookup order:
 
-1. `$XDG_CONFIG_HOME/wal/config.toml`
-2. `$HOME/.config/wal/config.toml`
-3. `wal.toml` when no home config path can be resolved
+1. `$XDG_CONFIG_HOME/bifrost/config.toml`
+2. `$HOME/.config/bifrost/config.toml`
+3. `bifrost.toml` when no home config path can be resolved
 
 Start from the example:
 
 ```sh
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/wal"
-cp config.example.toml "${XDG_CONFIG_HOME:-$HOME/.config}/wal/config.toml"
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost"
+cp config.example.toml "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost/config.toml"
 ```
 
 Colors accept `"#RRGGBB"` and `"#RRGGBBAA"` strings. Most numeric values are pixel values unless their key ends in `_ms`.

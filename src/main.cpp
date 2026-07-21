@@ -1,4 +1,4 @@
-#include "wal/app.hpp"
+#include "bifrost/app.hpp"
 
 #include <cerrno>
 #include <cstdlib>
@@ -18,10 +18,10 @@ namespace {
 std::filesystem::path singleInstanceLockPath()
 {
     if (const char* runtimeDir = std::getenv("XDG_RUNTIME_DIR"); runtimeDir != nullptr && *runtimeDir != '\0') {
-        return std::filesystem::path(runtimeDir) / "wal.lock";
+        return std::filesystem::path(runtimeDir) / "bifrost.lock";
     }
 
-    return std::filesystem::temp_directory_path() / ("wal-" + std::to_string(getuid()) + ".lock");
+    return std::filesystem::temp_directory_path() / ("bifrost-" + std::to_string(getuid()) + ".lock");
 }
 
 class SingleInstanceLock {
@@ -78,7 +78,7 @@ int main()
             return EXIT_SUCCESS;
         }
 
-        wal::App app;
+        bifrost::App app;
         app.run();
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

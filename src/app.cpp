@@ -1,7 +1,7 @@
-#include "wal/app.hpp"
+#include "bifrost/app.hpp"
 
-#include "wal/config.hpp"
-#include "wal/embedded_shaders.hpp"
+#include "bifrost/config.hpp"
+#include "bifrost/embedded_shaders.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,7 +37,7 @@
 #include <wayland-client-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-namespace wal {
+namespace bifrost {
 namespace {
 
 constexpr std::array deviceExtensions = {
@@ -716,12 +716,12 @@ std::vector<std::filesystem::path> resolveIconPaths(std::string_view iconName)
 std::filesystem::path stateDirectory()
 {
     if (const char* stateHome = std::getenv("XDG_STATE_HOME"); stateHome != nullptr && *stateHome != '\0') {
-        return std::filesystem::path(stateHome) / "wal";
+        return std::filesystem::path(stateHome) / "bifrost";
     }
     if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
-        return std::filesystem::path(home) / ".local/state/wal";
+        return std::filesystem::path(home) / ".local/state/bifrost";
     }
-    return std::filesystem::path(".wal-state");
+    return std::filesystem::path(".bifrost-state");
 }
 
 std::filesystem::path pinnedDesktopEntriesPath()
@@ -1187,7 +1187,7 @@ void execTerminalCommand(std::string_view command)
         execTerminalCommandWith(terminal, shellCommand);
     }
 
-    std::fprintf(stderr, "wal: failed to find a terminal emulator for Terminal=true desktop entry\n");
+    std::fprintf(stderr, "bifrost: failed to find a terminal emulator for Terminal=true desktop entry\n");
 }
 
 std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
@@ -1646,7 +1646,7 @@ void App::initWindow()
         waylandSurface,
         nullptr,
         ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
-        "wal"
+        "bifrost"
     );
     if (layerSurface == nullptr) {
         throw std::runtime_error("failed to create layer surface");
@@ -2050,9 +2050,9 @@ void App::createInstance()
 {
     VkApplicationInfo appInfo{};
     appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    appInfo.pApplicationName = "wal";
+    appInfo.pApplicationName = "Bifröst";
     appInfo.applicationVersion = VK_MAKE_VERSION(0, 1, 0);
-    appInfo.pEngineName = "wal-ui";
+    appInfo.pEngineName = "bifrost-ui";
     appInfo.engineVersion = VK_MAKE_VERSION(0, 1, 0);
     appInfo.apiVersion = VK_API_VERSION_1_0;
 
@@ -3465,7 +3465,7 @@ void App::launchDesktopEntry(DesktopEntry& entry, bool closeAfterLaunch)
         if (!entry.workingDirectory.empty() && chdir(entry.workingDirectory.c_str()) != 0) {
             std::fprintf(
                 stderr,
-                "wal: failed to enter desktop entry Path '%s': %s\n",
+                "bifrost: failed to enter desktop entry Path '%s': %s\n",
                 entry.workingDirectory.c_str(),
                 std::strerror(errno)
             );
@@ -4308,4 +4308,4 @@ void App::dispatchWaylandEvents(int timeoutMilliseconds)
     wl_display_flush(display);
 }
 
-} // namespace wal
+} // namespace bifrost

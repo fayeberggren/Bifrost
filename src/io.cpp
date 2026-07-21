@@ -1,9 +1,9 @@
-#include "wal/io.hpp"
+#include "bifrost/io.hpp"
 
 #include <fstream>
 #include <stdexcept>
 
-namespace wal {
+namespace bifrost {
 
 std::vector<char> readFile(const std::string& path)
 {
@@ -26,4 +26,4 @@ std::vector<char> readFile(const std::string& path)
     return buffer;
 }
 
-} // namespace wal
+} // namespace bifrost

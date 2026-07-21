@@ -12,7 +12,7 @@
 | `src/layer_shell.cpp` | Minimal generated-style bindings for `zwlr_layer_shell_v1`. |
 | `src/ui.cpp` | Immediate-mode UI canvas, text layout, and geometry emission. |
 | `src/shaders/` | GLSL shaders compiled to SPIR-V at build time. |
-| `include/wal/` | Public project headers. |
+| `include/bifrost/` | Public project headers. |
 | `config.example.toml` | Example user configuration. |
 
 ## Build Flow
@@ -35,7 +35,7 @@ Those SPIR-V files are converted into a generated C++ header and compiled into t
 
 ## Runtime Model
 
-`wal` connects to Wayland, binds the compositor, seat, and layer-shell globals, creates a full-screen overlay layer surface, then initializes Vulkan against the Wayland surface.
+Bifröst connects to Wayland, binds the compositor, seat, and layer-shell globals, creates a full-screen overlay layer surface, then initializes Vulkan against the Wayland surface.
 
 The app requests exclusive keyboard interactivity and sets a transparent input region outside the active panel area. It drives rendering from Wayland events, animation state, keyboard repeat timers, and swapchain presentation.
 
@@ -55,7 +55,7 @@ Icons are resolved from absolute paths, XDG icon directories, and pixmaps direct
 
 ## State
 
-State lives under `$XDG_STATE_HOME/wal` or `$HOME/.local/state/wal`.
+State lives under `$XDG_STATE_HOME/bifrost` or `$HOME/.local/state/bifrost`.
 
 Pinned apps are stored by display name in `pinned-apps`. Ranking data is stored in `app-rankings` with a decaying score and update timestamp. The ranking half-life is currently 14 days.
 

@@ -3,8 +3,8 @@
 #include <string>
 #include <vector>
 
-namespace wal {
+namespace bifrost {
 
 [[nodiscard]] std::vector<char> readFile(const std::string& path);
 
-} // namespace wal
+} // namespace bifrost

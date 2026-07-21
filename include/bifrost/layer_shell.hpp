@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-namespace wal {
+namespace bifrost {
 
 struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
@@ -60,4 +60,4 @@ void zwlr_layer_surface_v1_set_keyboard_interactivity(zwlr_layer_surface_v1* sur
 void zwlr_layer_surface_v1_ack_configure(zwlr_layer_surface_v1* surface, uint32_t serial);
 void zwlr_layer_surface_v1_destroy(zwlr_layer_surface_v1* surface);
 
-} // namespace wal
+} // namespace bifrost

@@ -1,6 +1,6 @@
-# wal
+# Bifröst
 
-`wal` is a small Wayland application launcher. It opens as a layer-shell overlay, searches installed `.desktop` applications, renders with Vulkan, and keeps pinned and frequently launched apps near the top.
+Bifröst is a small Wayland application launcher. It opens as a layer-shell overlay, searches installed `.desktop` applications, renders with Vulkan, and keeps pinned and frequently launched apps near the top.
 
 ## Features
 
@@ -17,7 +17,7 @@
 
 ## Requirements
 
-`wal` is built with CMake and C++23. Runtime support expects a Wayland compositor that exposes `zwlr_layer_shell_v1` and Vulkan presentation support.
+Bifröst is built with CMake and C++23. Runtime support expects a Wayland compositor that exposes `zwlr_layer_shell_v1` and Vulkan presentation support.
 
 Build dependencies:
 
@@ -47,10 +47,10 @@ cmake --build build
 Run the launcher:
 
 ```sh
-./build/wal
+./build/bifrost
 ```
 
-The executable uses a single-instance lock. If another `wal` process is already running, a second invocation exits successfully without opening another overlay.
+The executable uses a single-instance lock. If another `bifrost` process is already running, a second invocation exits successfully without opening another overlay.
 
 ## Install
 
@@ -62,7 +62,7 @@ cmake --build build
 cmake --install build --prefix "$HOME/.local"
 ```
 
-This installs the binary to `$HOME/.local/bin/wal` and project files under `$HOME/.local/share/doc/wal`. Make sure `$HOME/.local/bin` is in your `PATH`, then bind your compositor shortcut to `wal`.
+This installs the binary to `$HOME/.local/bin/bifrost` and project files under `$HOME/.local/share/doc/bifrost`. Make sure `$HOME/.local/bin` is in your `PATH`, then bind your compositor shortcut to `bifrost`.
 
 For a system install, use a system prefix:
 
@@ -75,15 +75,15 @@ cmake --install build --prefix /usr/local
 Copy the example config to your XDG config directory:
 
 ```sh
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/wal"
-cp config.example.toml "${XDG_CONFIG_HOME:-$HOME/.config}/wal/config.toml"
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost"
+cp config.example.toml "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost/config.toml"
 ```
 
-`wal` reads configuration from:
+`bifrost` reads configuration from:
 
-- `$XDG_CONFIG_HOME/wal/config.toml`
-- `$HOME/.config/wal/config.toml`
-- `wal.toml` when no home config path can be resolved
+- `$XDG_CONFIG_HOME/bifrost/config.toml`
+- `$HOME/.config/bifrost/config.toml`
+- `bifrost.toml` when no home config path can be resolved
 
 See [Configuration](docs/configuration.md) for every supported key.
 
@@ -115,9 +115,9 @@ More detail is available in [Usage](docs/usage.md).
 
 Pinned apps and ranking data are stored under:
 
-- `$XDG_STATE_HOME/wal/`
-- `$HOME/.local/state/wal/`
-- `.wal-state/` when no home state path can be resolved
+- `$XDG_STATE_HOME/bifrost/`
+- `$HOME/.local/state/bifrost/`
+- `.bifrost-state/` when no home state path can be resolved
 
 The current state files are:
 

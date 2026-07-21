@@ -34,7 +34,7 @@ file(WRITE "${OUTPUT}" "#pragma once
 
 #include <cstdint>
 
-namespace wal::embedded {
+namespace bifrost::embedded {
 
 inline constexpr uint32_t uiVertShader[] = {
 ${vert_shader_words}};
@@ -42,5 +42,5 @@ ${vert_shader_words}};
 inline constexpr uint32_t uiFragShader[] = {
 ${frag_shader_words}};
 
-} // namespace wal::embedded
+} // namespace bifrost::embedded
 ")
