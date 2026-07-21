@@ -1117,6 +1117,79 @@ std::string desktopExecCommand(std::string_view exec)
     return trim(command);
 }
 
+std::string executableBasename(std::string_view executable)
+{
+    const size_t slash = executable.find_last_of('/');
+    if (slash != std::string_view::npos) {
+        executable.remove_prefix(slash + 1);
+    }
+    return lowercase(executable);
+}
+
+void execTerminalCommandWith(std::string_view terminal, const std::string& command)
+{
+    const std::string terminalPath(terminal);
+    const std::string terminalName = executableBasename(terminal);
+    const char* executable = terminalPath.c_str();
+
+    if (terminalName == "xdg-terminal-exec" || terminalName == "foot" || terminalName == "footclient" ||
+        terminalName == "kitty") {
+        execlp(executable, executable, "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    if (terminalName == "wezterm") {
+        execlp(executable, executable, "start", "--", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    if (terminalName == "gnome-terminal" || terminalName == "kgx" || terminalName == "mate-terminal") {
+        execlp(executable, executable, "--", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    if (terminalName == "xfce4-terminal" || terminalName == "terminator") {
+        execlp(executable, executable, "-x", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    execlp(executable, executable, "-e", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+}
+
+void execTerminalCommand(std::string_view command)
+{
+    const std::string shellCommand(command);
+    if (const char* terminal = std::getenv("TERMINAL"); terminal != nullptr && *terminal != '\0') {
+        execTerminalCommandWith(terminal, shellCommand);
+    }
+
+    constexpr std::array terminalCommands = {
+        "xdg-terminal-exec",
+        "foot",
+        "kitty",
+        "wezterm",
+        "alacritty",
+        "ghostty",
+        "gnome-terminal",
+        "kgx",
+        "konsole",
+        "xfce4-terminal",
+        "mate-terminal",
+        "lxterminal",
+        "tilix",
+        "terminator",
+        "xterm",
+        "urxvt",
+        "st",
+    };
+
+    for (const char* terminal : terminalCommands) {
+        execTerminalCommandWith(terminal, shellCommand);
+    }
+
+    std::fprintf(stderr, "wal: failed to find a terminal emulator for Terminal=true desktop entry\n");
+}
+
 std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
 {
     std::ifstream file(path);
@@ -1133,6 +1206,7 @@ std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
     std::string type;
     bool hidden = false;
     bool noDisplay = false;
+    bool terminal = false;
 
     std::string line;
     while (std::getline(file, line)) {
@@ -1172,6 +1246,8 @@ std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
             hidden = parseBool(value);
         } else if (key == "NoDisplay") {
             noDisplay = parseBool(value);
+        } else if (key == "Terminal") {
+            terminal = parseBool(value);
         }
     }
 
@@ -1199,6 +1275,7 @@ std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
         .iconName = iconName,
         .execCommand = desktopExecCommand(exec),
         .workingDirectory = workingDirectory,
+        .runsInTerminal = terminal,
         .searchText = searchText,
         .searchAcronym = searchAcronym(rawSearchText),
         .searchNameText = lowercase(name),
@@ -3394,7 +3471,11 @@ void App::launchDesktopEntry(DesktopEntry& entry, bool closeAfterLaunch)
             );
             _exit(127);
         }
-        execl("/bin/sh", "sh", "-c", entry.execCommand.c_str(), static_cast<char*>(nullptr));
+        if (entry.runsInTerminal) {
+            execTerminalCommand(entry.execCommand);
+        } else {
+            execl("/bin/sh", "sh", "-c", entry.execCommand.c_str(), static_cast<char*>(nullptr));
+        }
         _exit(127);
     }
 

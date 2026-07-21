@@ -93,7 +93,7 @@ Applications are loaded from `applications` directories under:
 
 `wal` reads `.desktop` files recursively, keeps entries from `[Desktop Entry]`, ignores hidden and `NoDisplay` entries, and only includes `Type=Application` entries when a type is provided.
 
-Launch commands are executed through `/bin/sh -c` after desktop-entry field codes such as `%f` or `%u` are stripped. If the `.desktop` entry has a `Path`, the child process changes to that directory before executing the command.
+Launch commands are executed through `/bin/sh -c` after desktop-entry field codes such as `%f` or `%u` are stripped. If the `.desktop` entry has a `Path`, the child process changes to that directory before executing the command. Entries with `Terminal=true` are opened through a terminal emulator before running the command.
 
 ## State Files
 

@@ -79,5 +79,5 @@ add_dependencies(wal wal_embedded_shaders)
 target_sources(wal PRIVATE "${EMBEDDED_SHADER_HEADER}")
 
 install(TARGETS wal RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(FILES config.example.toml DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(FILES LICENSE config.example.toml DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 install(DIRECTORY docs/ DESTINATION "${CMAKE_INSTALL_DOCDIR}")

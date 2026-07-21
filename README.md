@@ -52,6 +52,24 @@ Run the launcher:
 
 The executable uses a single-instance lock. If another `wal` process is already running, a second invocation exits successfully without opening another overlay.
 
+## Install
+
+For a user-local install:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+cmake --install build --prefix "$HOME/.local"
+```
+
+This installs the binary to `$HOME/.local/bin/wal` and project files under `$HOME/.local/share/doc/wal`. Make sure `$HOME/.local/bin` is in your `PATH`, then bind your compositor shortcut to `wal`.
+
+For a system install, use a system prefix:
+
+```sh
+cmake --install build --prefix /usr/local
+```
+
 ## Configuration
 
 Copy the example config to your XDG config directory:

@@ -39,6 +39,7 @@ struct DesktopEntry {
     std::string iconName;
     std::string execCommand;
     std::string workingDirectory;
+    bool runsInTerminal = false;
     std::string searchText;
     std::string searchAcronym;
     std::string searchNameText;
