@@ -1370,6 +1370,16 @@ void App::layerSurfaceClosed(void* data, zwlr_layer_surface_v1*)
     static_cast<App*>(data)->running = false;
 }
 
+void App::frameDone(void* data, wl_callback* callback, uint32_t)
+{
+    auto* app = static_cast<App*>(data);
+    if (app->frameCallback == callback) {
+        app->frameCallback = nullptr;
+        app->frameReady = true;
+    }
+    wl_callback_destroy(callback);
+}
+
 void App::keyboardKeymap(void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size)
 {
     auto* app = static_cast<App*>(data);
@@ -1900,6 +1910,33 @@ void App::setInputRegion()
     wl_surface_commit(waylandSurface);
 }
 
+void App::requestFrameCallback()
+{
+    if (frameCallback != nullptr) {
+        return;
+    }
+
+    frameCallback = wl_surface_frame(waylandSurface);
+    if (frameCallback == nullptr) {
+        throw std::runtime_error("failed to create Wayland frame callback");
+    }
+
+    static constexpr wl_callback_listener listener = {
+        frameDone,
+    };
+    wl_callback_add_listener(frameCallback, &listener, this);
+    frameReady = false;
+}
+
+void App::cancelFrameCallback()
+{
+    if (frameCallback != nullptr) {
+        wl_callback_destroy(frameCallback);
+        frameCallback = nullptr;
+    }
+    frameReady = true;
+}
+
 void App::initVulkan()
 {
     createInstance();
@@ -1926,7 +1963,6 @@ void App::initVulkan()
 
 void App::mainLoop()
 {
-    bool needsFrame = true;
     bool hadActiveUiAnimation = false;
     while (running) {
         const bool animationActive = uiAnimationActive();
@@ -1935,15 +1971,18 @@ void App::mainLoop()
         }
         hadActiveUiAnimation = animationActive;
 
-        if (needsFrame || uiDirty || animationActive) {
+        if (frameReady && (uiDirty || animationActive)) {
             drawFrame();
-            needsFrame = false;
         }
         if (closing && !closeFadeOutActive()) {
             running = false;
             break;
         }
-        dispatchWaylandEvents(animationActive || uiDirty ? 0 : -1);
+        const bool framePending = uiDirty || animationActive;
+        const int timeoutMilliseconds = frameReady && framePending
+            ? static_cast<int>(animationFrameTimeout.count())
+            : -1;
+        dispatchWaylandEvents(timeoutMilliseconds);
     }
 
     vkDeviceWaitIdle(device);
@@ -2020,6 +2059,7 @@ void App::cleanup()
         zwlr_layer_surface_v1_destroy(layerSurface);
         layerSurface = nullptr;
     }
+    cancelFrameCallback();
     if (waylandSurface != nullptr) {
         wl_surface_destroy(waylandSurface);
         waylandSurface = nullptr;
@@ -2649,15 +2689,15 @@ void App::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex
     }
 }
 
-void App::drawFrame()
+bool App::drawFrame()
 {
     if (surfaceWidth == 0 || surfaceHeight == 0) {
-        return;
+        return false;
     }
 
     const VkResult fenceResult = vkWaitForFences(device, 1, &inFlightFences[currentFrame], VK_TRUE, 0);
     if (fenceResult == VK_TIMEOUT) {
-        return;
+        return false;
     }
     if (fenceResult != VK_SUCCESS) {
         throw std::runtime_error("failed to wait for frame fence");
@@ -2674,11 +2714,11 @@ void App::drawFrame()
     );
 
     if (result == VK_NOT_READY || result == VK_TIMEOUT) {
-        return;
+        return false;
     }
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
         recreateSwapchain();
-        return;
+        return false;
     }
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
         throw std::runtime_error("failed to acquire swapchain image");
@@ -2687,7 +2727,7 @@ void App::drawFrame()
     if (imagesInFlight[imageIndex] != VK_NULL_HANDLE) {
         const VkResult imageFenceResult = vkWaitForFences(device, 1, &imagesInFlight[imageIndex], VK_TRUE, 0);
         if (imageFenceResult == VK_TIMEOUT) {
-            return;
+            return false;
         }
         if (imageFenceResult != VK_SUCCESS) {
             throw std::runtime_error("failed to wait for swapchain image fence");
@@ -2733,15 +2773,21 @@ void App::drawFrame()
     presentInfo.pSwapchains = swapchains;
     presentInfo.pImageIndices = &imageIndex;
 
+    requestFrameCallback();
     result = vkQueuePresentKHR(presentQueue, &presentInfo);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || framebufferResized) {
+        if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+            cancelFrameCallback();
+        }
         framebufferResized = false;
         recreateSwapchain();
     } else if (result != VK_SUCCESS) {
+        cancelFrameCallback();
         throw std::runtime_error("failed to present swapchain image");
     }
 
     currentFrame = (currentFrame + 1) % maxFramesInFlight;
+    return true;
 }
 
 void App::recreateSwapchain()

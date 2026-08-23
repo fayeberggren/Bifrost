@@ -67,6 +67,7 @@ private:
     xkb_keymap* xkbKeymap = nullptr;
     xkb_state* xkbState = nullptr;
     wl_surface* waylandSurface = nullptr;
+    wl_callback* frameCallback = nullptr;
     zwlr_layer_shell_v1* layerShell = nullptr;
     zwlr_layer_surface_v1* layerSurface = nullptr;
 
@@ -74,6 +75,7 @@ private:
     bool closing = false;
     bool configured = false;
     bool framebufferResized = false;
+    bool frameReady = true;
     uint32_t surfaceWidth = 0;
     uint32_t surfaceHeight = 0;
     std::string textFieldValue;
@@ -159,6 +161,7 @@ private:
         uint32_t height
     );
     static void layerSurfaceClosed(void* data, zwlr_layer_surface_v1* surface);
+    static void frameDone(void* data, wl_callback* callback, uint32_t time);
     static void keyboardKeymap(void* data, wl_keyboard* keyboard, uint32_t format, int32_t fd, uint32_t size);
     static void keyboardEnter(void* data, wl_keyboard* keyboard, uint32_t serial, wl_surface* surface, wl_array* keys);
     static void keyboardLeave(void* data, wl_keyboard* keyboard, uint32_t serial, wl_surface* surface);
@@ -210,6 +213,8 @@ private:
     void saveDesktopEntryRankings() const;
     void recordDesktopEntryLaunch(DesktopEntry& entry);
     void setInputRegion();
+    void requestFrameCallback();
+    void cancelFrameCallback();
     void initVulkan();
     void mainLoop();
     void cleanup();
@@ -227,7 +232,7 @@ private:
     void createCommandBuffers();
     void createSyncObjects();
     void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex, size_t frameIndex);
-    void drawFrame();
+    bool drawFrame();
     void recreateSwapchain();
     void cleanupSwapchain();
     void destroyUiVertexBuffer();
