@@ -97,6 +97,8 @@ public:
     Canvas(float width, float height);
 
     void clear();
+    void pushClip(Rect rect);
+    void popClip();
     void box(Rect rect, BoxStyle style = {});
     void line(Vec2 from, Vec2 to, float thickness, Color color);
     void bitmap(Rect rect, const Bitmap& bitmap);
@@ -119,6 +121,7 @@ private:
     float width_ = 1.0f;
     float height_ = 1.0f;
     std::vector<Vertex> vertices_;
+    std::vector<Rect> clips_;
 
     [[nodiscard]] Vec2 toClipSpace(Vec2 point) const;
     void fillRect(Rect rect, Color color);

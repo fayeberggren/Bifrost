@@ -57,6 +57,16 @@ public:
     void run();
 
 private:
+    struct PointerScrollState {
+        double pendingAxis = 0.0;
+        double axisRemainder = 0.0;
+        int32_t pendingDiscrete = 0;
+        int32_t pendingValue120 = 0;
+        int32_t value120Remainder = 0;
+        bool hasDiscrete = false;
+        bool hasValue120 = false;
+    };
+
     wl_display* display = nullptr;
     wl_registry* registry = nullptr;
     wl_compositor* compositor = nullptr;
@@ -90,6 +100,7 @@ private:
     uint32_t lastClickTime = 0;
     float pointerX = 0.0f;
     float pointerY = 0.0f;
+    PointerScrollState pointerScroll;
     bool mouseSelectingText = false;
     int32_t keyboardRepeatRate = 25;
     std::chrono::milliseconds keyboardRepeatDelay{600};
@@ -240,6 +251,7 @@ private:
     void uploadUiVertexBuffer(size_t frameIndex);
     void rebuildUi();
     void refreshUi();
+    void flushPointerScroll();
     void insertText(std::string_view value);
     void deleteBackward();
     void deleteForward();

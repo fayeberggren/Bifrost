@@ -395,6 +395,31 @@ void Canvas::clear()
     vertices_.clear();
 }
 
+void Canvas::pushClip(Rect rect)
+{
+    if (!clips_.empty()) {
+        const Rect& current = clips_.back();
+        const float left = std::max(rect.x, current.x);
+        const float top = std::max(rect.y, current.y);
+        const float right = std::min(rect.x + rect.width, current.x + current.width);
+        const float bottom = std::min(rect.y + rect.height, current.y + current.height);
+        rect = {
+            left,
+            top,
+            std::max(right - left, 0.0f),
+            std::max(bottom - top, 0.0f),
+        };
+    }
+    clips_.push_back(rect);
+}
+
+void Canvas::popClip()
+{
+    if (!clips_.empty()) {
+        clips_.pop_back();
+    }
+}
+
 void Canvas::box(Rect rect, BoxStyle style)
 {
     fillRect(rect, style.fill);
@@ -638,6 +663,19 @@ Vec2 Canvas::toClipSpace(Vec2 point) const
 
 void Canvas::fillRect(Rect rect, Color color)
 {
+    if (!clips_.empty()) {
+        const Rect& clip = clips_.back();
+        const float left = std::max(rect.x, clip.x);
+        const float top = std::max(rect.y, clip.y);
+        const float right = std::min(rect.x + rect.width, clip.x + clip.width);
+        const float bottom = std::min(rect.y + rect.height, clip.y + clip.height);
+        rect = {
+            left,
+            top,
+            std::max(right - left, 0.0f),
+            std::max(bottom - top, 0.0f),
+        };
+    }
     if (rect.width <= 0.0f || rect.height <= 0.0f) {
         return;
     }

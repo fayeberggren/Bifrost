@@ -1330,7 +1330,7 @@ void App::registryGlobal(void* data, wl_registry* registry, uint32_t name, const
             std::min(version, 4u)
         ));
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
-        app->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 5u)));
+        app->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 9u)));
     } else if (std::strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
         app->layerShell = static_cast<zwlr_layer_shell_v1*>(wl_registry_bind(
             registry,
@@ -1549,24 +1549,42 @@ void App::pointerButton(void* data, wl_pointer*, uint32_t, uint32_t time, uint32
         app->mouseSelectingText = false;
     }
 }
-void App::pointerAxis(void* data, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value)
+void App::pointerAxis(void* data, wl_pointer* pointer, uint32_t, uint32_t axis, wl_fixed_t value)
 {
     if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
         return;
     }
 
     auto* app = static_cast<App*>(data);
-    if (wl_fixed_to_double(value) > 0.0) {
-        app->moveDesktopSelection(1);
-    } else if (wl_fixed_to_double(value) < 0.0) {
-        app->moveDesktopSelection(-1);
+    app->pointerScroll.pendingAxis += wl_fixed_to_double(value);
+    if (wl_proxy_get_version(reinterpret_cast<wl_proxy*>(pointer)) < WL_POINTER_FRAME_SINCE_VERSION) {
+        app->flushPointerScroll();
     }
 }
-void App::pointerFrame(void*, wl_pointer*) {}
+void App::pointerFrame(void* data, wl_pointer*)
+{
+    static_cast<App*>(data)->flushPointerScroll();
+}
 void App::pointerAxisSource(void*, wl_pointer*, uint32_t) {}
 void App::pointerAxisStop(void*, wl_pointer*, uint32_t, uint32_t) {}
-void App::pointerAxisDiscrete(void*, wl_pointer*, uint32_t, int32_t) {}
-void App::pointerAxisValue120(void*, wl_pointer*, uint32_t, int32_t) {}
+void App::pointerAxisDiscrete(void* data, wl_pointer*, uint32_t axis, int32_t discrete)
+{
+    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        return;
+    }
+    auto* app = static_cast<App*>(data);
+    app->pointerScroll.pendingDiscrete += discrete;
+    app->pointerScroll.hasDiscrete = true;
+}
+void App::pointerAxisValue120(void* data, wl_pointer*, uint32_t axis, int32_t value120)
+{
+    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        return;
+    }
+    auto* app = static_cast<App*>(data);
+    app->pointerScroll.pendingValue120 += value120;
+    app->pointerScroll.hasValue120 = true;
+}
 void App::pointerAxisRelativeDirection(void*, wl_pointer*, uint32_t, uint32_t) {}
 
 void App::seatCapabilities(void* data, wl_seat* seat, uint32_t capabilities)
@@ -2915,10 +2933,34 @@ void App::uploadUiVertexBuffer(size_t frameIndex)
 
 void App::refreshUi()
 {
-    if (waylandSurface != nullptr && compositor != nullptr) {
-        setInputRegion();
-    }
     uiDirty = true;
+}
+
+void App::flushPointerScroll()
+{
+    constexpr double continuousAxisStep = 15.0;
+    int steps = 0;
+    if (pointerScroll.hasValue120) {
+        pointerScroll.value120Remainder += pointerScroll.pendingValue120;
+        steps = pointerScroll.value120Remainder / 120;
+        pointerScroll.value120Remainder -= steps * 120;
+    } else if (pointerScroll.hasDiscrete) {
+        steps = pointerScroll.pendingDiscrete;
+    } else {
+        pointerScroll.axisRemainder += pointerScroll.pendingAxis;
+        steps = static_cast<int>(pointerScroll.axisRemainder / continuousAxisStep);
+        pointerScroll.axisRemainder -= static_cast<double>(steps) * continuousAxisStep;
+    }
+
+    pointerScroll.pendingAxis = 0.0;
+    pointerScroll.pendingDiscrete = 0;
+    pointerScroll.pendingValue120 = 0;
+    pointerScroll.hasDiscrete = false;
+    pointerScroll.hasValue120 = false;
+
+    if (steps != 0) {
+        moveDesktopSelection(steps);
+    }
 }
 
 bool App::hasTextSelection() const
@@ -3347,7 +3389,11 @@ void App::moveDesktopSelection(int delta)
 
     const int current = static_cast<int>(selectedDesktopEntryIndex);
     const int last = static_cast<int>(count - 1);
-    selectedDesktopEntryIndex = static_cast<size_t>(std::clamp(current + delta, 0, last));
+    const size_t next = static_cast<size_t>(std::clamp(current + delta, 0, last));
+    if (next == selectedDesktopEntryIndex) {
+        return;
+    }
+    selectedDesktopEntryIndex = next;
     clampDesktopNavigation();
     refreshUi();
 }
@@ -3834,12 +3880,19 @@ void App::rebuildUi()
         const float listTop = listY + listStyle.padding;
         const float listBottom = renderedPanel.y + renderedPanel.height - panelPadding - listStyle.padding;
         const float edgeFadeDistance = std::max(listEdgeFadeDistance, 1.0f);
-        const float topOpacity = smoothStep((y - (listTop - edgeFadeDistance)) / edgeFadeDistance);
-        const float bottomOpacity = smoothStep(
-            (listBottom + edgeFadeDistance - y - listStyle.itemHeight) / edgeFadeDistance
-        );
+        const float topOpacity = smoothStep((y + listStyle.itemHeight - listTop) / edgeFadeDistance);
+        const float bottomOpacity = smoothStep((listBottom - y) / edgeFadeDistance);
         return std::min(topOpacity, bottomOpacity);
     };
+
+    const float listTop = listY + listStyle.padding;
+    const float listBottom = renderedPanel.y + renderedPanel.height - panelPadding - listStyle.padding;
+    canvas.pushClip({
+        listX + listStyle.padding,
+        listTop,
+        listWidth - listStyle.padding * 2.0f,
+        std::max(listBottom - listTop, 0.0f),
+    });
 
     const bool hasSelectedRow = selectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex &&
                                 selectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries &&
@@ -4034,6 +4087,7 @@ void App::rebuildUi()
             drawEntryAtRow(currentEntry, row, listEntryVisibilityAtPanelHeight(row, renderedPanel.height));
         }
     }
+    canvas.popClip();
 
     const auto vertices = canvas.vertices();
     uiVertices.assign(vertices.begin(), vertices.end());
