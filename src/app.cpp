@@ -526,15 +526,6 @@ std::vector<Entry*> matchingDesktopEntryPointers(std::span<Entry> desktopEntries
     return entries;
 }
 
-template <typename Entry>
-std::vector<Entry*> desktopEntrySlice(const std::vector<Entry*>& entries, size_t firstIndex, size_t maxCount)
-{
-    const size_t begin = std::min(firstIndex, entries.size());
-    const size_t count = std::min(maxCount, entries.size() - begin);
-    return {entries.begin() + static_cast<std::ptrdiff_t>(begin),
-            entries.begin() + static_cast<std::ptrdiff_t>(begin + count)};
-}
-
 bool parseBool(std::string_view value)
 {
     const std::string normalized = lowercase(trim(value));
@@ -1717,6 +1708,7 @@ void App::initWindow()
 void App::loadDesktopEntries()
 {
     desktopEntries.clear();
+    invalidateDesktopEntryOrder();
 
     std::vector<std::filesystem::path> applicationDirs;
     for (const auto& dataDir : xdgDataDirs()) {
@@ -1908,7 +1900,39 @@ void App::recordDesktopEntryLaunch(DesktopEntry& entry)
     const int64_t now = currentUnixTimestamp();
     entry.rankingScore = desktopEntryRankingScore(entry, now) + 1.0;
     entry.rankingUpdatedAt = now;
+    invalidateDesktopEntryOrder();
     saveDesktopEntryRankings();
+}
+
+void App::ensureDesktopEntryCaches() const
+{
+    const std::string query = lowercase(textFieldValue);
+    const bool rebuildFiltered = desktopEntryOrderDirty || query != filteredDesktopEntryQuery;
+    if (desktopEntryOrderDirty) {
+        orderedDesktopEntryCache = matchingDesktopEntryPointers(
+            std::span<const DesktopEntry>{desktopEntries},
+            std::string_view{}
+        );
+        desktopEntryOrderDirty = false;
+    }
+    if (!rebuildFiltered) {
+        return;
+    }
+
+    if (query.empty()) {
+        filteredDesktopEntryCache = orderedDesktopEntryCache;
+    } else {
+        filteredDesktopEntryCache = matchingDesktopEntryPointers(
+            std::span<const DesktopEntry>{desktopEntries},
+            query
+        );
+    }
+    filteredDesktopEntryQuery = query;
+}
+
+void App::invalidateDesktopEntryOrder()
+{
+    desktopEntryOrderDirty = true;
 }
 
 void App::setInputRegion()
@@ -3419,6 +3443,7 @@ void App::toggleSelectedDesktopEntryPin()
         entry->pinOrder = nextPinOrder;
     }
 
+    invalidateDesktopEntryOrder();
     clampDesktopNavigation();
     savePinnedDesktopEntries();
     refreshUi();
@@ -3456,6 +3481,7 @@ void App::moveSelectedDesktopEntryPin(int delta)
     }
 
     std::swap(entry->pinOrder, pins[static_cast<size_t>(nextIndex)]->pinOrder);
+    invalidateDesktopEntryOrder();
     selectDesktopEntry(entry);
     savePinnedDesktopEntries();
     refreshUi();
@@ -3534,7 +3560,7 @@ void App::selectDesktopEntry(const DesktopEntry* entry)
         return;
     }
 
-    const std::vector<const DesktopEntry*> entries = filteredDesktopEntries();
+    const std::vector<const DesktopEntry*>& entries = filteredDesktopEntries();
     const auto selected = std::ranges::find(entries, entry);
     if (selected == entries.end()) {
         clampDesktopNavigation();
@@ -3681,48 +3707,54 @@ ui::Rect App::panelRect(size_t visibleResultCount) const
 
 size_t App::visibleDesktopEntryCount() const
 {
-    if (textFieldValue.empty()) {
-        return desktopEntries.size();
-    }
-
-    const std::string query = lowercase(textFieldValue);
-    return static_cast<size_t>(std::ranges::count_if(desktopEntries, [&query](const DesktopEntry& entry) {
-        return desktopEntryMatchesQuery(entry, query);
-    }));
+    ensureDesktopEntryCaches();
+    return filteredDesktopEntryCache.size();
 }
 
-std::vector<const DesktopEntry*> App::filteredDesktopEntries() const
+const std::vector<const DesktopEntry*>& App::filteredDesktopEntries() const
 {
-    const std::string query = lowercase(textFieldValue);
-    return matchingDesktopEntryPointers(std::span{desktopEntries}, query);
+    ensureDesktopEntryCaches();
+    return filteredDesktopEntryCache;
 }
 
 std::vector<DesktopEntry*> App::visibleDesktopEntries()
 {
-    const std::string query = lowercase(textFieldValue);
-    const std::vector<DesktopEntry*> entries = matchingDesktopEntryPointers(std::span{desktopEntries}, query);
-    return desktopEntrySlice(entries, firstVisibleDesktopEntryIndex, maxVisibleDesktopEntries);
+    ensureDesktopEntryCaches();
+    const size_t begin = std::min(firstVisibleDesktopEntryIndex, filteredDesktopEntryCache.size());
+    const size_t count = std::min(maxVisibleDesktopEntries, filteredDesktopEntryCache.size() - begin);
+    std::vector<DesktopEntry*> entries;
+    entries.reserve(count);
+    for (size_t index = begin; index < begin + count; ++index) {
+        entries.push_back(const_cast<DesktopEntry*>(filteredDesktopEntryCache[index]));
+    }
+    return entries;
 }
 
 std::vector<DesktopEntry*> App::orderedDesktopEntries()
 {
-    return matchingDesktopEntryPointers(std::span{desktopEntries}, std::string_view{});
+    ensureDesktopEntryCaches();
+    std::vector<DesktopEntry*> entries;
+    entries.reserve(orderedDesktopEntryCache.size());
+    for (const DesktopEntry* entry : orderedDesktopEntryCache) {
+        entries.push_back(const_cast<DesktopEntry*>(entry));
+    }
+    return entries;
 }
 
-std::vector<const DesktopEntry*> App::orderedDesktopEntries() const
+const std::vector<const DesktopEntry*>& App::orderedDesktopEntries() const
 {
-    return matchingDesktopEntryPointers(std::span{desktopEntries}, std::string_view{});
+    ensureDesktopEntryCaches();
+    return orderedDesktopEntryCache;
 }
 
 DesktopEntry* App::selectedDesktopEntry()
 {
-    const std::string query = lowercase(textFieldValue);
-    const std::vector<DesktopEntry*> entries = matchingDesktopEntryPointers(std::span{desktopEntries}, query);
-    if (selectedDesktopEntryIndex >= entries.size()) {
+    ensureDesktopEntryCaches();
+    if (selectedDesktopEntryIndex >= filteredDesktopEntryCache.size()) {
         return nullptr;
     }
 
-    return entries[selectedDesktopEntryIndex];
+    return const_cast<DesktopEntry*>(filteredDesktopEntryCache[selectedDesktopEntryIndex]);
 }
 
 size_t App::textIndexAtPointer(float x) const
@@ -3935,7 +3967,7 @@ void App::rebuildUi()
         );
     }
 
-    const auto drawEntry = [&](const DesktopEntry* entryPointer, size_t row, float y, float opacity) {
+    const auto drawEntry = [&](const DesktopEntry* entryPointer, float y, float opacity) {
         opacity *= listEdgeOpacity(y);
         if (entryPointer == nullptr || opacity <= 0.0f) {
             return;
@@ -4021,7 +4053,7 @@ void App::rebuildUi()
     };
 
     const auto drawEntryAtRow = [&](const DesktopEntry* entryPointer, size_t row, float opacity) {
-        drawEntry(entryPointer, row, rowY(row), opacity);
+        drawEntry(entryPointer, rowY(row), opacity);
     };
 
     const size_t transitionRowCount = listAnimating
@@ -4032,7 +4064,7 @@ void App::rebuildUi()
         : std::min(visibleEntries.size(), maxVisibleDesktopEntries);
 
     if (listScrollAnimationActive()) {
-        const std::vector<const DesktopEntry*> filteredEntries = filteredDesktopEntries();
+        const std::vector<const DesktopEntry*>& filteredEntries = filteredDesktopEntries();
         const size_t scrollBufferRows =
             static_cast<size_t>(std::ceil(std::abs(scrollOffset) / rowStride)) + 1;
         const size_t firstBufferedIndex = firstVisibleDesktopEntryIndex > scrollBufferRows
@@ -4055,7 +4087,7 @@ void App::rebuildUi()
                       renderedPanel.height
                   )
                 : 1.0f;
-            drawEntry(filteredEntries[entryIndex], 0, y, heightOpacity);
+            drawEntry(filteredEntries[entryIndex], y, heightOpacity);
         }
     } else {
         for (size_t row = 0; row < transitionRowCount; ++row) {
@@ -4089,8 +4121,7 @@ void App::rebuildUi()
     }
     canvas.popClip();
 
-    const auto vertices = canvas.vertices();
-    uiVertices.assign(vertices.begin(), vertices.end());
+    uiVertices = canvas.takeVertices();
 
     const bool premultipliedSwapchain =
         swapchainCompositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR ||

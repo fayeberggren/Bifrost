@@ -648,6 +648,11 @@ std::span<const Vertex> Canvas::vertices() const
     return vertices_;
 }
 
+std::vector<Vertex> Canvas::takeVertices()
+{
+    return std::move(vertices_);
+}
+
 size_t Canvas::vertexCount() const
 {
     return vertices_.size();

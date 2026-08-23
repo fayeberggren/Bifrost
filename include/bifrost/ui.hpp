@@ -115,6 +115,7 @@ public:
     void list(Rect rect, std::span<const std::string_view> items, uint32_t selectedIndex, ListStyle style = {});
 
     [[nodiscard]] std::span<const Vertex> vertices() const;
+    [[nodiscard]] std::vector<Vertex> takeVertices();
     [[nodiscard]] size_t vertexCount() const;
 
 private:

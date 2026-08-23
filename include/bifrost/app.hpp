@@ -92,6 +92,10 @@ private:
     size_t textCursorIndex = 0;
     size_t textSelectionAnchor = 0;
     std::vector<DesktopEntry> desktopEntries;
+    mutable std::vector<const DesktopEntry*> orderedDesktopEntryCache;
+    mutable std::vector<const DesktopEntry*> filteredDesktopEntryCache;
+    mutable std::string filteredDesktopEntryQuery;
+    mutable bool desktopEntryOrderDirty = true;
     size_t selectedDesktopEntryIndex = 0;
     size_t firstVisibleDesktopEntryIndex = 0;
     bool multiLaunchMode = false;
@@ -221,6 +225,8 @@ private:
     void loadPinnedDesktopEntries();
     void savePinnedDesktopEntries() const;
     void loadDesktopEntryRankings();
+    void ensureDesktopEntryCaches() const;
+    void invalidateDesktopEntryOrder();
     void saveDesktopEntryRankings() const;
     void recordDesktopEntryLaunch(DesktopEntry& entry);
     void setInputRegion();
@@ -286,10 +292,10 @@ private:
     [[nodiscard]] std::optional<size_t> desktopEntryIndexAtPointer() const;
     [[nodiscard]] ui::Rect panelRect(size_t visibleResultCount) const;
     [[nodiscard]] size_t visibleDesktopEntryCount() const;
-    [[nodiscard]] std::vector<const DesktopEntry*> filteredDesktopEntries() const;
+    [[nodiscard]] const std::vector<const DesktopEntry*>& filteredDesktopEntries() const;
     [[nodiscard]] std::vector<DesktopEntry*> visibleDesktopEntries();
     [[nodiscard]] std::vector<DesktopEntry*> orderedDesktopEntries();
-    [[nodiscard]] std::vector<const DesktopEntry*> orderedDesktopEntries() const;
+    [[nodiscard]] const std::vector<const DesktopEntry*>& orderedDesktopEntries() const;
     [[nodiscard]] DesktopEntry* selectedDesktopEntry();
     [[nodiscard]] bool hasTextSelection() const;
     [[nodiscard]] size_t textSelectionStart() const;
