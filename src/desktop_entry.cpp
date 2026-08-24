@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -174,6 +175,119 @@ std::vector<std::filesystem::path> xdgDataDirs()
     return dirs;
 }
 
+std::vector<std::string> iconFilenames(std::string_view iconName)
+{
+    const std::filesystem::path iconPath(iconName);
+    if (!iconPath.parent_path().empty()) {
+        return {std::string(iconName)};
+    }
+    return {
+        std::string(iconName) + ".png",
+        std::string(iconName) + ".svg",
+        std::string(iconName) + ".xpm",
+        std::string(iconName),
+    };
+}
+
+class IconPathIndex {
+public:
+    void prepare(std::span<const DesktopEntry> entries)
+    {
+        pathsByIconName_.clear();
+
+        std::vector<std::string> iconNames;
+        std::unordered_set<std::string> seenIconNames;
+        const auto addIconName = [&](std::string_view iconName) {
+            if (!iconName.empty() && seenIconNames.emplace(iconName).second) {
+                iconNames.emplace_back(iconName);
+            }
+        };
+        for (const DesktopEntry& entry : entries) {
+            addIconName(entry.iconName);
+            if (entry.iconName.starts_with("application-x-")) {
+                addIconName("application-x-executable");
+                addIconName("package-x-generic");
+            }
+        }
+
+        std::unordered_map<std::string, std::vector<std::string>> filenamesByIconName;
+        std::unordered_map<std::string, std::vector<std::string>> iconNamesByFilename;
+        for (const std::string& iconName : iconNames) {
+            std::vector<std::string>& filenames = filenamesByIconName[iconName];
+            filenames = iconFilenames(iconName);
+            for (const std::string& filename : filenames) {
+                iconNamesByFilename[filename].push_back(iconName);
+            }
+        }
+
+        std::vector<std::filesystem::path> searchRoots;
+        for (const auto& dataDir : xdgDataDirs()) {
+            searchRoots.emplace_back(dataDir / "icons");
+            searchRoots.emplace_back(dataDir / "pixmaps");
+        }
+
+        const auto addPath = [&](const std::string& iconName, const std::filesystem::path& path) {
+            std::vector<std::filesystem::path>& paths = pathsByIconName_[iconName];
+            if (std::ranges::find(paths, path) == paths.end()) {
+                paths.push_back(path);
+            }
+        };
+
+        for (const auto& root : searchRoots) {
+            std::error_code error;
+            if (!std::filesystem::is_directory(root, error)) {
+                continue;
+            }
+
+            for (const std::string& iconName : iconNames) {
+                for (const std::string& filename : filenamesByIconName.at(iconName)) {
+                    const std::filesystem::path direct = root / filename;
+                    if (std::filesystem::is_regular_file(direct, error)) {
+                        addPath(iconName, direct);
+                    }
+                }
+            }
+
+            for (std::filesystem::recursive_directory_iterator it(
+                     root,
+                     std::filesystem::directory_options::skip_permission_denied,
+                     error
+                 ),
+                 end;
+                 !error && it != end;
+                 it.increment(error)) {
+                if (!it->is_regular_file(error)) {
+                    continue;
+                }
+                const auto matchingNames = iconNamesByFilename.find(it->path().filename().string());
+                if (matchingNames == iconNamesByFilename.end()) {
+                    continue;
+                }
+                for (const std::string& iconName : matchingNames->second) {
+                    addPath(iconName, it->path());
+                }
+            }
+        }
+    }
+
+    [[nodiscard]] std::vector<std::filesystem::path> paths(std::string_view iconName) const
+    {
+        if (const auto found = pathsByIconName_.find(std::string(iconName)); found != pathsByIconName_.end()) {
+            return found->second;
+        }
+        return {};
+    }
+
+private:
+    std::unordered_map<std::string, std::vector<std::filesystem::path>> pathsByIconName_;
+};
+
+IconPathIndex& iconPathIndex()
+{
+    static IconPathIndex index;
+    return index;
+}
+
 std::vector<std::filesystem::path> resolveIconPaths(std::string_view iconName)
 {
     if (iconName.empty()) {
@@ -185,64 +299,7 @@ std::vector<std::filesystem::path> resolveIconPaths(std::string_view iconName)
     if (iconPath.is_absolute() && std::filesystem::is_regular_file(iconPath, error)) {
         return {iconPath};
     }
-
-    std::vector<std::string> filenames;
-    if (iconPath.parent_path().empty()) {
-        filenames = {
-            std::string(iconName) + ".png",
-            std::string(iconName) + ".svg",
-            std::string(iconName) + ".xpm",
-            std::string(iconName),
-        };
-    } else {
-        filenames = {std::string(iconName)};
-    }
-
-    std::vector<std::filesystem::path> searchRoots;
-    for (const auto& dataDir : xdgDataDirs()) {
-        searchRoots.emplace_back(dataDir / "icons");
-        searchRoots.emplace_back(dataDir / "pixmaps");
-    }
-
-    std::vector<std::filesystem::path> paths;
-    const auto addPath = [&](const std::filesystem::path& path) {
-        if (std::ranges::find(paths, path) == paths.end()) {
-            paths.push_back(path);
-        }
-    };
-
-    for (const auto& root : searchRoots) {
-        if (!std::filesystem::is_directory(root, error)) {
-            continue;
-        }
-
-        for (const auto& filename : filenames) {
-            const std::filesystem::path direct = root / filename;
-            if (std::filesystem::is_regular_file(direct, error)) {
-                addPath(direct);
-            }
-        }
-
-        for (std::filesystem::recursive_directory_iterator it(
-                 root,
-                 std::filesystem::directory_options::skip_permission_denied,
-                 error
-             ),
-             end;
-             !error && it != end;
-             it.increment(error)) {
-            if (!it->is_regular_file(error)) {
-                continue;
-            }
-            for (const auto& filename : filenames) {
-                if (it->path().filename() == filename) {
-                    addPath(it->path());
-                }
-            }
-        }
-    }
-
-    return paths;
+    return iconPathIndex().paths(iconName);
 }
 
 
@@ -867,6 +924,7 @@ std::vector<DesktopEntry> desktop::loadEntries()
     }
 
     std::ranges::sort(entries, {}, &DesktopEntry::name);
+    iconPathIndex().prepare(entries);
     return entries;
 }
 
