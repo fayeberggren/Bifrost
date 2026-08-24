@@ -234,7 +234,7 @@ bool animationActive(std::chrono::steady_clock::time_point start, std::chrono::m
            std::chrono::steady_clock::now() - start < duration + animationFrameTimeout;
 }
 
-std::string searchAcronym(std::string_view value)
+std::string searchAcronymImpl(std::string_view value)
 {
     std::string acronym;
     bool tokenStart = true;
@@ -421,7 +421,7 @@ void drawHighlightedText(
         }
 
         if (!highlightedSubstring) {
-            const std::string visibleAcronym = searchAcronym(value);
+            const std::string visibleAcronym = desktop::searchAcronym(value);
             const size_t acronymMatchStart = visibleAcronym.find(lowercaseQuery);
             if (acronymMatchStart != std::string::npos) {
                 const std::vector<size_t> sourceIndices = searchAcronymSourceIndices(value);
@@ -904,7 +904,7 @@ const ui::Bitmap& defaultDesktopIconBitmap()
     return bitmap;
 }
 
-ui::Bitmap loadIconBitmap(std::string_view iconName)
+ui::Bitmap loadIconImpl(std::string_view iconName)
 {
     static std::unordered_map<std::string, ui::Bitmap> bitmapCache;
     const std::string cacheKey(iconName);
@@ -1004,7 +1004,7 @@ void execTerminalCommandWith(std::string_view terminal, const std::string& comma
     execlp(executable, executable, "-e", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
 }
 
-void execTerminalCommand(std::string_view command)
+void execTerminalCommandImpl(std::string_view command)
 {
     const std::string shellCommand(command);
     if (const char* terminal = std::getenv("TERMINAL"); terminal != nullptr && *terminal != '\0') {
@@ -1125,13 +1125,33 @@ std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
         .workingDirectory = workingDirectory,
         .runsInTerminal = terminal,
         .searchText = searchText,
-        .searchAcronym = searchAcronym(rawSearchText),
+        .searchAcronym = searchAcronymImpl(rawSearchText),
         .searchNameText = lowercase(name),
-        .searchNameAcronym = searchAcronym(name),
+        .searchNameAcronym = searchAcronymImpl(name),
     };
 }
 
 } // namespace
+
+std::string desktop::searchAcronym(std::string_view value)
+{
+    return searchAcronymImpl(value);
+}
+
+ui::Bitmap desktop::loadIcon(std::string_view iconName)
+{
+    return loadIconImpl(iconName);
+}
+
+const ui::Bitmap& desktop::pinIcon()
+{
+    return pinIconBitmap();
+}
+
+void desktop::execTerminalCommand(std::string_view command)
+{
+    execTerminalCommandImpl(command);
+}
 
 void App::run()
 {
@@ -1600,13 +1620,13 @@ void App::preloadInitialVisibleAssets()
             continue;
         }
 
-        entry->icon = loadIconBitmap(entry->iconName);
+        entry->icon = desktop::loadIcon(entry->iconName);
         entry->iconLoaded = true;
         needsPinIcon = needsPinIcon || entry->pinned;
     }
 
     if (needsPinIcon) {
-        static_cast<void>(pinIconBitmap());
+        static_cast<void>(desktop::pinIcon());
     }
 }
 
@@ -2297,7 +2317,7 @@ void App::launchDesktopEntry(DesktopEntry& entry, bool closeAfterLaunch)
             _exit(127);
         }
         if (entry.runsInTerminal) {
-            execTerminalCommand(entry.execCommand);
+            desktop::execTerminalCommand(entry.execCommand);
         } else {
             execl("/bin/sh", "sh", "-c", entry.execCommand.c_str(), static_cast<char*>(nullptr));
         }
@@ -2487,7 +2507,8 @@ void App::rebuildUi()
     clampDesktopNavigation();
 
     ui::Canvas canvas(static_cast<float>(swapchainExtent.width), static_cast<float>(swapchainExtent.height));
-    const std::string query = lowercase(textFieldValue);
+    ensureDesktopEntryCaches();
+    const std::string& query = filteredDesktopEntryQuery;
     const ui::ListStyle listStyle = desktopListStyle();
     const auto listEntryVisibilityAtPanelHeight = [&](size_t row, float panelHeight) {
         const float entryBottom = panelPadding + textFieldHeight + listTopGap + listStyle.padding +
@@ -2683,7 +2704,7 @@ void App::rebuildUi()
         const size_t entryVertexBegin = canvas.vertexCount();
         DesktopEntry& entry = *const_cast<DesktopEntry*>(entryPointer);
         if (!entry.iconLoaded) {
-            entry.icon = loadIconBitmap(entry.iconName);
+            entry.icon = desktop::loadIcon(entry.iconName);
             entry.iconLoaded = true;
         }
 
@@ -2746,7 +2767,7 @@ void App::rebuildUi()
         );
         if (entry.pinned) {
             const float pinIconY = itemRect.y + (itemRect.height - desktopPinIconSize) * 0.5f;
-            canvas.bitmap({pinIconX, pinIconY, desktopPinIconSize, desktopPinIconSize}, pinIconBitmap());
+            canvas.bitmap({pinIconX, pinIconY, desktopPinIconSize, desktopPinIconSize}, desktop::pinIcon());
         }
 
         const size_t entryVertexEnd = canvas.vertexCount();

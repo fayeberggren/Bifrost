@@ -4,6 +4,7 @@
 #include <vulkan/vulkan.h>
 
 #include "bifrost/layer_shell.hpp"
+#include "bifrost/desktop_entry.hpp"
 #include "bifrost/ui.hpp"
 #include "bifrost/config.hpp"
 
@@ -32,24 +33,6 @@ struct SwapchainSupport {
     VkSurfaceCapabilitiesKHR capabilities{};
     std::vector<VkSurfaceFormatKHR> formats;
     std::vector<VkPresentModeKHR> presentModes;
-};
-
-struct DesktopEntry {
-    std::string name;
-    std::string iconName;
-    std::string execCommand;
-    std::string workingDirectory;
-    bool runsInTerminal = false;
-    std::string searchText;
-    std::string searchAcronym;
-    std::string searchNameText;
-    std::string searchNameAcronym;
-    ui::Bitmap icon;
-    bool iconLoaded = false;
-    bool pinned = false;
-    int pinOrder = -1;
-    double rankingScore = 0.0;
-    int64_t rankingUpdatedAt = 0;
 };
 
 class App {
