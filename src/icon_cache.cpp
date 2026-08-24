@@ -15,7 +15,7 @@ namespace bifrost::icon_cache {
 namespace {
 
 constexpr std::array<char, 8> cacheMagic = {'B', 'I', 'F', 'I', 'C', 'O', 'N', '\0'};
-constexpr uint32_t cacheVersion = 1;
+constexpr uint32_t cacheVersion = 2;
 constexpr uint64_t fnvOffsetBasis = 14'695'981'039'346'656'037ULL;
 constexpr uint64_t fnvPrime = 1'099'511'628'211ULL;
 

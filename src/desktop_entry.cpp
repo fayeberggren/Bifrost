@@ -2,6 +2,7 @@
 
 #include "bifrost/config.hpp"
 #include "bifrost/icon_cache.hpp"
+#include "bifrost/image.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,8 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <memory>
-#include <numbers>
+#include <limits>
 #include <optional>
 #include <set>
 #include <span>
@@ -22,55 +22,14 @@
 #include <utility>
 #include <vector>
 
-#include <cairo.h>
-#include <gdk-pixbuf/gdk-pixbuf.h>
-#include <librsvg/rsvg.h>
-
 namespace bifrost {
 namespace {
 
 constexpr std::string_view pinIconSvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d3c6aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>)";
 
-struct CairoDeleter {
-    void operator()(cairo_t* cairo) const
-    {
-        if (cairo != nullptr) {
-            cairo_destroy(cairo);
-        }
-    }
-};
-
-struct CairoSurfaceDeleter {
-    void operator()(cairo_surface_t* surface) const
-    {
-        if (surface != nullptr) {
-            cairo_surface_destroy(surface);
-        }
-    }
-};
-
-struct GObjectDeleter {
-    void operator()(gpointer object) const
-    {
-        if (object != nullptr) {
-            g_object_unref(object);
-        }
-    }
-};
-
-using CairoPtr = std::unique_ptr<cairo_t, CairoDeleter>;
-using CairoSurfacePtr = std::unique_ptr<cairo_surface_t, CairoSurfaceDeleter>;
-using GdkPixbufPtr = std::unique_ptr<GdkPixbuf, GObjectDeleter>;
-using RsvgHandlePtr = std::unique_ptr<RsvgHandle, GObjectDeleter>;
-
-void clearGError(GError*& error)
-{
-    if (error != nullptr) {
-        g_error_free(error);
-        error = nullptr;
-    }
-}
+constexpr std::string_view defaultIconSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>)";
 
 std::string trim(std::string_view value)
 {
@@ -95,16 +54,6 @@ std::string lowercase(std::string_view value)
         lowered.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
     }
     return lowered;
-}
-
-
-float linearToSrgb(float channel)
-{
-    channel = std::clamp(channel, 0.0f, 1.0f);
-    if (channel <= 0.0031308f) {
-        return channel * 12.92f;
-    }
-    return 1.055f * std::pow(channel, 1.0f / 2.4f) - 0.055f;
 }
 
 
@@ -304,241 +253,14 @@ std::vector<std::filesystem::path> resolveIconPaths(std::string_view iconName)
 }
 
 
-ui::Bitmap pixbufToBitmap(GdkPixbuf* pixbuf)
+std::vector<float> svgAlphaMask(std::string_view svg, uint32_t size)
 {
-    if (pixbuf == nullptr) {
-        return {};
+    const ui::Bitmap bitmap = image::renderSvg(svg, size);
+    std::vector<float> alphaMask;
+    alphaMask.reserve(bitmap.pixels.size());
+    for (const ui::Color pixel : bitmap.pixels) {
+        alphaMask.push_back(pixel.a);
     }
-
-    const int width = gdk_pixbuf_get_width(pixbuf);
-    const int height = gdk_pixbuf_get_height(pixbuf);
-    const int channels = gdk_pixbuf_get_n_channels(pixbuf);
-    const int rowStride = gdk_pixbuf_get_rowstride(pixbuf);
-    const bool hasAlpha = gdk_pixbuf_get_has_alpha(pixbuf) != 0;
-    const auto* pixels = gdk_pixbuf_get_pixels(pixbuf);
-
-    ui::Bitmap bitmap{
-        .width = static_cast<uint32_t>(std::max(width, 0)),
-        .height = static_cast<uint32_t>(std::max(height, 0)),
-        .pixels = {},
-    };
-    bitmap.pixels.reserve(static_cast<size_t>(bitmap.width) * bitmap.height);
-    for (uint32_t y = 0; y < bitmap.height; ++y) {
-        const guchar* row = pixels + static_cast<size_t>(y) * static_cast<size_t>(rowStride);
-        for (uint32_t x = 0; x < bitmap.width; ++x) {
-            const guchar* pixel = row + static_cast<size_t>(x) * static_cast<size_t>(channels);
-            const float alpha = hasAlpha ? static_cast<float>(pixel[3]) / 255.0f : 1.0f;
-            bitmap.pixels.push_back(ui::Color::srgb(pixel[0], pixel[1], pixel[2], alpha));
-        }
-    }
-
-    return bitmap;
-}
-
-ui::Bitmap cairoSurfaceToBitmap(cairo_surface_t* surface)
-{
-    if (surface == nullptr || cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
-        return {};
-    }
-
-    cairo_surface_flush(surface);
-    const int width = cairo_image_surface_get_width(surface);
-    const int height = cairo_image_surface_get_height(surface);
-    const int stride = cairo_image_surface_get_stride(surface);
-    const unsigned char* data = cairo_image_surface_get_data(surface);
-    if (width <= 0 || height <= 0 || data == nullptr) {
-        return {};
-    }
-
-    ui::Bitmap bitmap{
-        .width = static_cast<uint32_t>(width),
-        .height = static_cast<uint32_t>(height),
-        .pixels = {},
-    };
-    bitmap.pixels.reserve(static_cast<size_t>(bitmap.width) * bitmap.height);
-
-    for (uint32_t y = 0; y < bitmap.height; ++y) {
-        const unsigned char* row = data + static_cast<size_t>(y) * static_cast<size_t>(stride);
-        for (uint32_t x = 0; x < bitmap.width; ++x) {
-            const unsigned char* pixel = row + static_cast<size_t>(x) * 4;
-            const float alpha = static_cast<float>(pixel[3]) / 255.0f;
-            const float red = alpha > 0.0f ? static_cast<float>(pixel[2]) / 255.0f / alpha : 0.0f;
-            const float green = alpha > 0.0f ? static_cast<float>(pixel[1]) / 255.0f / alpha : 0.0f;
-            const float blue = alpha > 0.0f ? static_cast<float>(pixel[0]) / 255.0f / alpha : 0.0f;
-            bitmap.pixels.push_back(ui::Color::srgb(
-                static_cast<uint8_t>(std::clamp(red, 0.0f, 1.0f) * 255.0f),
-                static_cast<uint8_t>(std::clamp(green, 0.0f, 1.0f) * 255.0f),
-                static_cast<uint8_t>(std::clamp(blue, 0.0f, 1.0f) * 255.0f),
-                alpha
-            ));
-        }
-    }
-
-    return bitmap;
-}
-
-void appendRoundedRectangle(cairo_t* cairo, double x, double y, double width, double height, double radius)
-{
-    cairo_new_sub_path(cairo);
-    cairo_arc(cairo, x + width - radius, y + radius, radius, -std::numbers::pi / 2.0, 0.0);
-    cairo_arc(cairo, x + width - radius, y + height - radius, radius, 0.0, std::numbers::pi / 2.0);
-    cairo_arc(cairo, x + radius, y + height - radius, radius, std::numbers::pi / 2.0, std::numbers::pi);
-    cairo_arc(cairo, x + radius, y + radius, radius, std::numbers::pi, std::numbers::pi * 1.5);
-    cairo_close_path(cairo);
-}
-
-ui::Bitmap drawDefaultDesktopIconBitmap()
-{
-    const float desktopIconSize = config().layout.desktop_icon_size;
-    CairoSurfacePtr surface(cairo_image_surface_create(
-        CAIRO_FORMAT_ARGB32,
-        static_cast<int>(desktopIconSize),
-        static_cast<int>(desktopIconSize)
-    ));
-    CairoPtr cairo(cairo_create(surface.get()));
-    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_CLEAR);
-    cairo_paint(cairo.get());
-    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_OVER);
-
-    constexpr double sourceSize = 24.0;
-    const double scale = static_cast<double>(desktopIconSize) / sourceSize;
-    cairo_scale(cairo.get(), scale, scale);
-    const ui::Color iconColor = config().colours.icon;
-    cairo_set_source_rgba(
-        cairo.get(),
-        linearToSrgb(iconColor.r),
-        linearToSrgb(iconColor.g),
-        linearToSrgb(iconColor.b),
-        iconColor.a
-    );
-    cairo_set_line_width(cairo.get(), 2.0);
-    cairo_set_line_cap(cairo.get(), CAIRO_LINE_CAP_ROUND);
-    cairo_set_line_join(cairo.get(), CAIRO_LINE_JOIN_ROUND);
-
-    appendRoundedRectangle(cairo.get(), 3.0, 3.0, 18.0, 18.0, 2.0);
-    cairo_stroke(cairo.get());
-
-    cairo_arc(cairo.get(), 9.0, 9.0, 2.0, 0.0, std::numbers::pi * 2.0);
-    cairo_stroke(cairo.get());
-
-    cairo_move_to(cairo.get(), 21.0, 15.0);
-    cairo_line_to(cairo.get(), 17.914, 11.914);
-    cairo_curve_to(cairo.get(), 17.133, 11.133, 15.867, 11.133, 15.086, 11.914);
-    cairo_line_to(cairo.get(), 6.0, 21.0);
-    cairo_stroke(cairo.get());
-
-    cairo.reset();
-    return cairoSurfaceToBitmap(surface.get());
-}
-
-ui::Bitmap loadSvgBitmap(const std::filesystem::path& path)
-{
-    const float desktopIconSize = config().layout.desktop_icon_size;
-    GError* error = nullptr;
-    RsvgHandlePtr handle(rsvg_handle_new_from_file(path.c_str(), &error));
-    if (handle == nullptr) {
-        clearGError(error);
-        return {};
-    }
-
-    CairoSurfacePtr surface(cairo_image_surface_create(
-        CAIRO_FORMAT_ARGB32,
-        static_cast<int>(desktopIconSize),
-        static_cast<int>(desktopIconSize)
-    ));
-    CairoPtr cairo(cairo_create(surface.get()));
-    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_CLEAR);
-    cairo_paint(cairo.get());
-    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_OVER);
-
-    const RsvgRectangle viewport{
-        .x = 0.0,
-        .y = 0.0,
-        .width = static_cast<double>(desktopIconSize),
-        .height = static_cast<double>(desktopIconSize),
-    };
-    const gboolean rendered = rsvg_handle_render_document(handle.get(), cairo.get(), &viewport, &error);
-    cairo.reset();
-
-    if (rendered == FALSE) {
-        clearGError(error);
-        return {};
-    }
-
-    clearGError(error);
-    return cairoSurfaceToBitmap(surface.get());
-}
-
-ui::Bitmap loadPixbufBitmap(const std::filesystem::path& path)
-{
-    const float desktopIconSize = config().layout.desktop_icon_size;
-    GError* error = nullptr;
-    GdkPixbufPtr pixbuf(gdk_pixbuf_new_from_file_at_scale(
-        path.c_str(),
-        static_cast<int>(desktopIconSize),
-        static_cast<int>(desktopIconSize),
-        TRUE,
-        &error
-    ));
-    if (pixbuf == nullptr) {
-        clearGError(error);
-        return {};
-    }
-
-    clearGError(error);
-    return pixbufToBitmap(pixbuf.get());
-}
-
-std::vector<float> renderSvgAlphaMask(std::string_view svg, uint32_t size)
-{
-    GError* error = nullptr;
-    RsvgHandlePtr handle(rsvg_handle_new_from_data(
-        reinterpret_cast<const guint8*>(svg.data()),
-        svg.size(),
-        &error
-    ));
-    if (handle == nullptr) {
-        clearGError(error);
-        return {};
-    }
-
-    CairoSurfacePtr surface(cairo_image_surface_create(
-        CAIRO_FORMAT_ARGB32,
-        static_cast<int>(size),
-        static_cast<int>(size)
-    ));
-    CairoPtr cairo(cairo_create(surface.get()));
-    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_CLEAR);
-    cairo_paint(cairo.get());
-    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_OVER);
-
-    const RsvgRectangle viewport{
-        .x = 0.0,
-        .y = 0.0,
-        .width = static_cast<double>(size),
-        .height = static_cast<double>(size),
-    };
-    const gboolean rendered = rsvg_handle_render_document(handle.get(), cairo.get(), &viewport, &error);
-    cairo.reset();
-
-    if (rendered == FALSE) {
-        clearGError(error);
-        return {};
-    }
-
-    clearGError(error);
-    cairo_surface_flush(surface.get());
-    const int stride = cairo_image_surface_get_stride(surface.get());
-    const unsigned char* data = cairo_image_surface_get_data(surface.get());
-    std::vector<float> alphaMask(static_cast<size_t>(size) * size, 0.0f);
-    for (uint32_t y = 0; y < size; ++y) {
-        const unsigned char* row = data + static_cast<size_t>(y) * static_cast<size_t>(stride);
-        for (uint32_t x = 0; x < size; ++x) {
-            alphaMask[static_cast<size_t>(y) * size + x] =
-                static_cast<float>(row[static_cast<size_t>(x) * 4 + 3]) / 255.0f;
-        }
-    }
-
     return alphaMask;
 }
 
@@ -618,7 +340,7 @@ const ui::Bitmap& pinIconBitmap()
     static const ui::Bitmap bitmap = [] {
         const uint32_t outputSize = static_cast<uint32_t>(config().layout.pin_icon_size);
         constexpr uint32_t sourceScale = 8;
-        const std::vector<float> alphaMask = renderSvgAlphaMask(pinIconSvg, outputSize * sourceScale);
+        const std::vector<float> alphaMask = svgAlphaMask(pinIconSvg, outputSize * sourceScale);
         return sdfBitmapFromAlphaMask(alphaMask, outputSize * sourceScale, outputSize, config().colours.pin_icon);
     }();
     return bitmap;
@@ -627,7 +349,14 @@ const ui::Bitmap& pinIconBitmap()
 const ui::Bitmap& defaultDesktopIconBitmap()
 {
     static const ui::Bitmap bitmap = [] {
-        return drawDefaultDesktopIconBitmap();
+        const uint32_t size = static_cast<uint32_t>(std::max(config().layout.desktop_icon_size, 1.0f));
+        ui::Bitmap icon = image::renderSvg(defaultIconSvg, size);
+        for (ui::Color& pixel : icon.pixels) {
+            const float alpha = pixel.a;
+            pixel = config().colours.icon;
+            pixel.a *= alpha;
+        }
+        return icon;
     }();
     return bitmap;
 }
@@ -658,13 +387,7 @@ ui::Bitmap loadIconImpl(std::string_view iconName)
                 return cacheAndReturn(std::move(*cached));
             }
 
-            const std::string extension = lowercase(iconPath.extension().string());
-            ui::Bitmap bitmap = extension == ".svg" ? loadSvgBitmap(iconPath) : loadPixbufBitmap(iconPath);
-            if (bitmap.pixels.empty() && extension == ".svg") {
-                bitmap = loadPixbufBitmap(iconPath);
-            } else if (bitmap.pixels.empty()) {
-                bitmap = loadSvgBitmap(iconPath);
-            }
+            ui::Bitmap bitmap = image::load(iconPath, iconSize);
             if (!bitmap.pixels.empty()) {
                 icon_cache::store(iconPath, iconSize, bitmap);
                 return cacheAndReturn(std::move(bitmap));

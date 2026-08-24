@@ -13,8 +13,6 @@ pkg_check_modules(WAYLAND_CLIENT REQUIRED IMPORTED_TARGET wayland-client)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
-pkg_check_modules(GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
-pkg_check_modules(LIBRSVG REQUIRED IMPORTED_TARGET librsvg-2.0)
 
 add_executable(bifrost
     src/app.cpp
@@ -27,15 +25,19 @@ add_executable(bifrost
     src/config.cpp
     src/desktop_entry.cpp
     src/icon_cache.cpp
+    src/image.cpp
     src/io.cpp
     src/layer_shell.cpp
     src/main.cpp
     src/texture_atlas.cpp
     src/ui.cpp
+    third_party/image_implementation.cpp
 )
 
+set_source_files_properties(third_party/image_implementation.cpp PROPERTIES COMPILE_OPTIONS "-w")
+
 target_compile_features(bifrost PRIVATE cxx_std_23)
-target_include_directories(bifrost PRIVATE include "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(bifrost PRIVATE include third_party "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(
     bifrost
     PRIVATE
@@ -44,8 +46,6 @@ target_link_libraries(
         PkgConfig::XKBCOMMON
         PkgConfig::FREETYPE
         PkgConfig::FONTCONFIG
-        PkgConfig::GDK_PIXBUF
-        PkgConfig::LIBRSVG
 )
 
 find_program(GLSLANG_VALIDATOR glslangValidator REQUIRED)
