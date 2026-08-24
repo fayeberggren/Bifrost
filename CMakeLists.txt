@@ -103,3 +103,8 @@ target_sources(bifrost PRIVATE "${EMBEDDED_SHADER_HEADER}")
 
 install(TARGETS bifrost RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES LICENSE config.example.toml docs/configuration.md DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(FILES third_party/README.md DESTINATION "${CMAKE_INSTALL_DOCDIR}" RENAME dependencies.md)
+install(FILES third_party/stb/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}/licenses" RENAME stb.txt)
+install(FILES third_party/nanosvg/LICENSE DESTINATION "${CMAKE_INSTALL_DOCDIR}/licenses" RENAME nanosvg.txt)
+install(FILES "${freetype_SOURCE_DIR}/LICENSE.TXT" DESTINATION "${CMAKE_INSTALL_DOCDIR}/licenses" RENAME freetype-overview.txt)
+install(FILES "${freetype_SOURCE_DIR}/docs/FTL.TXT" DESTINATION "${CMAKE_INSTALL_DOCDIR}/licenses" RENAME freetype.txt)

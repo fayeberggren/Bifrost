@@ -4,23 +4,21 @@ Bifröst is a Wayland application launcher. It opens as a layer-shell overlay, s
 
 ## Requirements
 
-Bifröst requires a Wayland compositor that supports `zwlr_layer_shell_v1` and a Vulkan implementation that can present to Wayland.
+Bifröst requires a Linux Wayland desktop with a compositor that supports `zwlr_layer_shell_v1`, a Vulkan implementation that can present to Wayland, and an installed TrueType or OpenType font.
+
+The executable dynamically uses only the platform graphics, display, input, and language runtimes: Vulkan, Wayland client, xkbcommon, libc, libstdc++, libm, and libgcc. The Vulkan loader loads the system GPU driver. Bifröst compiles its font engine and image decoders into the executable and implements clipboard access through the core Wayland protocol.
 
 The build requires:
 
-- CMake 3.20 or newer
-- A C++23 compiler
+- CMake 3.28 or newer
+- C and C++23 compilers
 - Vulkan headers and loader
 - `glslangValidator`
 - `pkg-config`
 - `wayland-client`
 - `xkbcommon`
-- `freetype2`
-- `fontconfig`
-- `gdk-pixbuf-2.0`
-- `librsvg-2.0`
 
-Install `wl-clipboard` to use `Ctrl+C`, `Ctrl+X`, and `Ctrl+V`.
+The first configure downloads a pinned, checksum-verified FreeType 2.14.3 source archive and builds it statically. The PNG and SVG decoder sources are stored in the repository. No downloaded component is a runtime dependency.
 
 ## Build and install
 
@@ -88,4 +86,4 @@ Decoded icons are cached in `$XDG_CACHE_HOME/bifrost/icons` or `$HOME/.cache/bif
 
 ## License
 
-Bifröst is licensed under the [Apache License 2.0](LICENSE). The built-in pin graphic uses the Lucide pin icon path.
+Bifröst is licensed under the [Apache License 2.0](LICENSE). [Bundled dependency notices](third_party/README.md) cover the code compiled into the executable. Portions of this software are copyright © 2026 The FreeType Project ([freetype.org](https://freetype.org)). All rights reserved. The built-in pin graphic uses the Lucide pin icon path.
