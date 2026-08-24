@@ -250,8 +250,12 @@ struct Utf8Codepoint {
         cached.rows = bitmap.rows;
         cached.alpha.reserve(static_cast<size_t>(cached.width) * cached.rows);
         for (uint32_t row = 0; row < cached.rows; ++row) {
+            const auto rowOffset = static_cast<ptrdiff_t>(
+                bitmap.pitch >= 0 ? row : cached.rows - row - 1
+            ) * std::abs(static_cast<ptrdiff_t>(bitmap.pitch));
+            const unsigned char* sourceRow = bitmap.buffer + rowOffset;
             for (uint32_t column = 0; column < cached.width; ++column) {
-                cached.alpha.push_back(bitmap.buffer[row * bitmap.pitch + column]);
+                cached.alpha.push_back(sourceRow[column]);
             }
         }
     }
@@ -281,7 +285,8 @@ struct Utf8Codepoint {
         float maxY = style.size;
         bool hasInk = false;
         constexpr std::string_view representativeGlyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        for (const unsigned char character : representativeGlyphs) {
+        for (const char rawCharacter : representativeGlyphs) {
+            const auto character = static_cast<unsigned char>(rawCharacter);
             auto [face, faceIndex] = font.faceForCodepoint(character);
             if (face == nullptr) {
                 continue;

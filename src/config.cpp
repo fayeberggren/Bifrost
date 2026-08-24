@@ -47,17 +47,17 @@ std::string stripComment(std::string_view line)
 
 std::optional<std::string> parseString(std::string_view value)
 {
-    value = trim(value);
-    if (value.size() < 2 || value.front() != '"' || value.back() != '"') {
+    const std::string normalized = trim(value);
+    if (normalized.size() < 2 || normalized.front() != '"' || normalized.back() != '"') {
         return std::nullopt;
     }
 
     std::string parsed;
-    parsed.reserve(value.size() - 2);
-    for (size_t i = 1; i + 1 < value.size(); ++i) {
-        if (value[i] == '\\' && i + 2 < value.size()) {
+    parsed.reserve(normalized.size() - 2);
+    for (size_t i = 1; i + 1 < normalized.size(); ++i) {
+        if (normalized[i] == '\\' && i + 2 < normalized.size()) {
             ++i;
-            switch (value[i]) {
+            switch (normalized[i]) {
             case 'n':
                 parsed.push_back('\n');
                 break;
@@ -66,15 +66,15 @@ std::optional<std::string> parseString(std::string_view value)
                 break;
             case '"':
             case '\\':
-                parsed.push_back(value[i]);
+                parsed.push_back(normalized[i]);
                 break;
             default:
-                parsed.push_back(value[i]);
+                parsed.push_back(normalized[i]);
                 break;
             }
             continue;
         }
-        parsed.push_back(value[i]);
+        parsed.push_back(normalized[i]);
     }
     return parsed;
 }
