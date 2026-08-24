@@ -507,6 +507,7 @@ void App::cancelFrameCallback()
 void App::mainLoop()
 {
     bool hadActiveUiAnimation = false;
+    bool initialFramePending = true;
     while (running) {
         const bool animationActive = uiAnimationActive();
         if (!animationActive && hadActiveUiAnimation) {
@@ -514,14 +515,16 @@ void App::mainLoop()
         }
         hadActiveUiAnimation = animationActive;
 
-        if (frameReady && (uiDirty || animationActive)) {
-            drawFrame();
+        if (frameReady && (initialFramePending || uiDirty || animationActive)) {
+            if (drawFrame()) {
+                initialFramePending = false;
+            }
         }
         if (closing && !closeFadeOutActive()) {
             running = false;
             break;
         }
-        const bool framePending = uiDirty || animationActive;
+        const bool framePending = initialFramePending || uiDirty || animationActive;
         const int timeoutMilliseconds = frameReady && framePending
             ? static_cast<int>(config().animation.frame_timeout.count())
             : -1;
