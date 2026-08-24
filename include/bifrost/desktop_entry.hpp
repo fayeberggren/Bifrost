@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace bifrost {
 
@@ -29,6 +30,8 @@ struct DesktopEntry {
 namespace desktop {
 
 [[nodiscard]] std::string searchAcronym(std::string_view value);
+[[nodiscard]] std::string normalizeSearchText(std::string_view value);
+[[nodiscard]] std::vector<DesktopEntry> loadEntries();
 [[nodiscard]] ui::Bitmap loadIcon(std::string_view iconName);
 [[nodiscard]] const ui::Bitmap& pinIcon();
 void execTerminalCommand(std::string_view command);

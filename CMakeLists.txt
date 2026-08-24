@@ -24,6 +24,7 @@ add_executable(bifrost
     src/app_vulkan.cpp
     src/app_wayland.cpp
     src/config.cpp
+    src/desktop_entry.cpp
     src/io.cpp
     src/layer_shell.cpp
     src/main.cpp
