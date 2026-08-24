@@ -241,6 +241,7 @@ struct Utf8Codepoint {
         .advance = static_cast<float>(glyph->advance.x >> 6),
         .bitmapLeft = glyph->bitmap_left,
         .bitmapTop = glyph->bitmap_top,
+        .alpha = {},
     };
 
     if (loadFlags == FT_LOAD_RENDER) {

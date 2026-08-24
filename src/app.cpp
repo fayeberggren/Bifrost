@@ -596,6 +596,7 @@ ui::Bitmap pixbufToBitmap(GdkPixbuf* pixbuf)
     ui::Bitmap bitmap{
         .width = static_cast<uint32_t>(std::max(width, 0)),
         .height = static_cast<uint32_t>(std::max(height, 0)),
+        .pixels = {},
     };
     bitmap.pixels.reserve(static_cast<size_t>(bitmap.width) * bitmap.height);
     for (uint32_t y = 0; y < bitmap.height; ++y) {
@@ -628,6 +629,7 @@ ui::Bitmap cairoSurfaceToBitmap(cairo_surface_t* surface)
     ui::Bitmap bitmap{
         .width = static_cast<uint32_t>(width),
         .height = static_cast<uint32_t>(height),
+        .pixels = {},
     };
     bitmap.pixels.reserve(static_cast<size_t>(bitmap.width) * bitmap.height);
 
@@ -827,6 +829,7 @@ ui::Bitmap sdfBitmapFromAlphaMask(
     ui::Bitmap bitmap{
         .width = outputSize,
         .height = outputSize,
+        .pixels = {},
     };
     bitmap.pixels.reserve(static_cast<size_t>(outputSize) * outputSize);
 
@@ -1126,6 +1129,7 @@ std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
         .searchAcronym = searchAcronymImpl(rawSearchText),
         .searchNameText = lowercase(name),
         .searchNameAcronym = searchAcronymImpl(name),
+        .icon = {},
     };
 }
 
@@ -1472,6 +1476,7 @@ void App::seatCapabilities(void* data, wl_seat* seat, uint32_t capabilities)
             pointerAxisDiscrete,
             pointerAxisValue120,
             pointerAxisRelativeDirection,
+            nullptr,
         };
         wl_pointer_add_listener(app->pointer, &pointerListener, app);
     } else if ((capabilities & WL_SEAT_CAPABILITY_POINTER) == 0 && app->pointer != nullptr) {
