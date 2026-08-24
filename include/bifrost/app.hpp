@@ -277,7 +277,6 @@ private:
     [[nodiscard]] size_t visibleDesktopEntryCount() const;
     [[nodiscard]] const std::vector<const DesktopEntry*>& filteredDesktopEntries() const;
     [[nodiscard]] std::vector<DesktopEntry*> visibleDesktopEntries();
-    [[nodiscard]] std::vector<DesktopEntry*> orderedDesktopEntries();
     [[nodiscard]] const std::vector<const DesktopEntry*>& orderedDesktopEntries() const;
     [[nodiscard]] DesktopEntry* selectedDesktopEntry();
     [[nodiscard]] bool hasTextSelection() const;

@@ -187,7 +187,7 @@ void App::launchMultiSelectedDesktopEntries()
 
     bool launched = false;
     for (DesktopEntry* entry : multiLaunchEntries) {
-        if (entry == nullptr || entry->execCommand.empty()) {
+        if (entry->execCommand.empty()) {
             continue;
         }
 

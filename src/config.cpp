@@ -57,20 +57,12 @@ std::optional<std::string> parseString(std::string_view value)
     for (size_t i = 1; i + 1 < normalized.size(); ++i) {
         if (normalized[i] == '\\' && i + 2 < normalized.size()) {
             ++i;
-            switch (normalized[i]) {
-            case 'n':
+            if (normalized[i] == 'n') {
                 parsed.push_back('\n');
-                break;
-            case 't':
+            } else if (normalized[i] == 't') {
                 parsed.push_back('\t');
-                break;
-            case '"':
-            case '\\':
+            } else {
                 parsed.push_back(normalized[i]);
-                break;
-            default:
-                parsed.push_back(normalized[i]);
-                break;
             }
             continue;
         }

@@ -591,13 +591,13 @@ void App::rebuildUi()
         const float targetY = finalRowY(selectedRow);
         if (lastAnimatedSelectedDesktopEntryIndex != selectedDesktopEntryIndex) {
             float startY = targetY;
-            if (listScrollAnimationActive()) {
-                startY = targetY;
-            } else if (selectionHighlightAnimationActive()) {
-                startY = animatedSelectionHighlightY();
-            } else if (lastAnimatedSelectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex &&
-                       lastAnimatedSelectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries) {
-                startY = finalRowY(lastAnimatedSelectedDesktopEntryIndex - firstVisibleDesktopEntryIndex);
+            if (!listScrollAnimationActive()) {
+                if (selectionHighlightAnimationActive()) {
+                    startY = animatedSelectionHighlightY();
+                } else if (lastAnimatedSelectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex &&
+                           lastAnimatedSelectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries) {
+                    startY = finalRowY(lastAnimatedSelectedDesktopEntryIndex - firstVisibleDesktopEntryIndex);
+                }
             }
             selectionHighlightAnimationStartY = startY;
             selectionHighlightAnimationTargetY = targetY;

@@ -153,8 +153,8 @@ void App::preloadInitialVisibleAssets()
     const std::vector<DesktopEntry*> entries = visibleDesktopEntries();
     bool needsPinIcon = false;
     for (DesktopEntry* entry : entries) {
-        if (entry == nullptr || entry->iconLoaded) {
-            needsPinIcon = needsPinIcon || (entry != nullptr && entry->pinned);
+        if (entry->iconLoaded) {
+            needsPinIcon = needsPinIcon || entry->pinned;
             continue;
         }
 
@@ -355,17 +355,6 @@ std::vector<DesktopEntry*> App::visibleDesktopEntries()
     entries.reserve(count);
     for (size_t index = begin; index < begin + count; ++index) {
         entries.push_back(const_cast<DesktopEntry*>(filteredDesktopEntryCache[index]));
-    }
-    return entries;
-}
-
-std::vector<DesktopEntry*> App::orderedDesktopEntries()
-{
-    ensureDesktopEntryCaches();
-    std::vector<DesktopEntry*> entries;
-    entries.reserve(orderedDesktopEntryCache.size());
-    for (const DesktopEntry* entry : orderedDesktopEntryCache) {
-        entries.push_back(const_cast<DesktopEntry*>(entry));
     }
     return entries;
 }
