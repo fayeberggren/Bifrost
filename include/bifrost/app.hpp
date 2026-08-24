@@ -100,6 +100,7 @@ private:
     std::chrono::steady_clock::time_point listAnimationStart;
     std::chrono::steady_clock::time_point listScrollAnimationStart;
     std::chrono::steady_clock::time_point selectionHighlightAnimationStart;
+    std::chrono::milliseconds selectionHighlightAnimationDuration{0};
     std::chrono::steady_clock::time_point multiLaunchModeAnimationStart;
     float listAnimationStartVisibleCount = 0.0f;
     size_t listAnimationTargetVisibleCount = 0;

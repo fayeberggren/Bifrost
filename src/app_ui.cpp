@@ -280,12 +280,12 @@ float App::animatedListScrollOffset() const
 
 float App::selectionHighlightProgress() const
 {
-    return smoothAnimationProgress(selectionHighlightAnimationStart, animationSettings().selection_duration);
+    return smoothAnimationProgress(selectionHighlightAnimationStart, selectionHighlightAnimationDuration);
 }
 
 bool App::selectionHighlightAnimationActive() const
 {
-    return animationActive(selectionHighlightAnimationStart, animationSettings().selection_duration);
+    return animationActive(selectionHighlightAnimationStart, selectionHighlightAnimationDuration);
 }
 
 float App::animatedSelectionHighlightY() const
@@ -600,18 +600,18 @@ void App::rebuildUi()
     if (hasSelectedRow) {
         const float targetY = finalRowY(selectedRow);
         if (lastAnimatedSelectedDesktopEntryIndex != selectedDesktopEntryIndex) {
-            float startY = targetY;
-            if (!listScrollAnimationActive()) {
-                if (selectionHighlightAnimationActive()) {
-                    startY = animatedSelectionHighlightY();
-                } else if (lastAnimatedSelectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex &&
-                       lastAnimatedSelectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries()) {
-                    startY = finalRowY(lastAnimatedSelectedDesktopEntryIndex - firstVisibleDesktopEntryIndex);
-                }
-            }
+            const auto retargetedAt = std::chrono::steady_clock::now();
+            const float startY = animatedSelectionHighlightY();
+            const auto configuredDuration = animationSettings().selection_duration;
+            const auto retargetInterval = std::chrono::duration_cast<std::chrono::milliseconds>(
+                retargetedAt - selectionHighlightAnimationStart
+            );
+            selectionHighlightAnimationDuration = configuredDuration > std::chrono::milliseconds{0}
+                ? std::min(configuredDuration, std::max(retargetInterval, std::chrono::milliseconds{1}))
+                : std::chrono::milliseconds{0};
             selectionHighlightAnimationStartY = startY;
             selectionHighlightAnimationTargetY = targetY;
-            selectionHighlightAnimationStart = std::chrono::steady_clock::now();
+            selectionHighlightAnimationStart = retargetedAt;
             lastAnimatedSelectedDesktopEntryIndex = selectedDesktopEntryIndex;
         } else if (!selectionHighlightAnimationActive()) {
             selectionHighlightAnimationStartY = targetY;
@@ -620,9 +620,9 @@ void App::rebuildUi()
 
         const float highlightTop = listY + listStyle.padding;
         const float highlightBottom = renderedPanel.y + renderedPanel.height - layoutSettings().panel_padding - listStyle.itemHeight;
-        const float rawHighlightY = listScrollAnimationActive()
-            ? targetY
-            : (selectionHighlightAnimationActive() ? animatedSelectionHighlightY() : targetY);
+        const float rawHighlightY = selectionHighlightAnimationActive()
+            ? animatedSelectionHighlightY()
+            : targetY;
         const float highlightY = std::clamp(
             rawHighlightY,
             highlightTop,
