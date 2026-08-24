@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -72,8 +71,6 @@ struct TextStyle {
 };
 
 struct ListStyle {
-    BoxStyle container;
-    BoxStyle item;
     Color selectedFill = Color::srgb(0x2e, 0x38, 0x3c, 0.95f);
     float padding = 10.0f;
     float itemHeight = 38.0f;
@@ -96,11 +93,9 @@ class Canvas {
 public:
     Canvas(float width, float height);
 
-    void clear();
     void pushClip(Rect rect);
     void popClip();
     void box(Rect rect, BoxStyle style = {});
-    void line(Vec2 from, Vec2 to, float thickness, Color color);
     void bitmap(Rect rect, const Bitmap& bitmap);
     void text(Rect bounds, std::string_view value, TextStyle style = {});
     void textField(
@@ -112,9 +107,6 @@ public:
         size_t selectionAnchor = 0,
         std::string_view placeholder = {}
     );
-    void list(Rect rect, std::span<const std::string_view> items, uint32_t selectedIndex, ListStyle style = {});
-
-    [[nodiscard]] std::span<const Vertex> vertices() const;
     [[nodiscard]] std::vector<Vertex> takeVertices();
     [[nodiscard]] size_t vertexCount() const;
 

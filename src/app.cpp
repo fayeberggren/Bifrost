@@ -449,8 +449,6 @@ void drawHighlightedText(
 ui::ListStyle desktopListStyle()
 {
     return {
-        .container = {.fill = transparent, .borderWidth = 0.0f},
-        .item = {.fill = transparent, .borderWidth = 0.0f},
         .selectedFill = config().colours.selected_fill,
         .padding = config().layout.list_padding,
         .itemHeight = config().layout.list_item_height,

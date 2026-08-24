@@ -390,11 +390,6 @@ Canvas::Canvas(float width, float height)
 {
 }
 
-void Canvas::clear()
-{
-    vertices_.clear();
-}
-
 void Canvas::pushClip(Rect rect)
 {
     if (!clips_.empty()) {
@@ -425,20 +420,6 @@ void Canvas::box(Rect rect, BoxStyle style)
     fillRect(rect, style.fill);
     if (style.borderWidth > 0.0f) {
         strokeRect(rect, style.borderWidth, style.border);
-    }
-}
-
-void Canvas::line(Vec2 from, Vec2 to, float thickness, Color color)
-{
-    const float half = thickness * 0.5f;
-    if (std::abs(from.x - to.x) >= std::abs(from.y - to.y)) {
-        const float left = std::min(from.x, to.x);
-        const float right = std::max(from.x, to.x);
-        fillRect({left, from.y - half, right - left, thickness}, color);
-    } else {
-        const float top = std::min(from.y, to.y);
-        const float bottom = std::max(from.y, to.y);
-        fillRect({from.x - half, top, thickness, bottom - top}, color);
     }
 }
 
@@ -615,37 +596,8 @@ void Canvas::textField(
 
     if (focused && !hasSelection) {
         const float cursorX = textBounds.x - scrollOffset + textWidth(value, style.text, cursorIndex) + 2.0f;
-        line({cursorX, cursorY}, {cursorX, cursorY + cursorHeight}, 2.0f, style.cursor);
+        fillRect({cursorX - 1.0f, cursorY, 2.0f, cursorHeight}, style.cursor);
     }
-}
-
-void Canvas::list(Rect rect, std::span<const std::string_view> items, uint32_t selectedIndex, ListStyle style)
-{
-    box(rect, style.container);
-
-    float y = rect.y + style.padding;
-    const float itemWidth = rect.width - style.padding * 2.0f;
-    for (uint32_t i = 0; i < items.size(); ++i) {
-        if (y + style.itemHeight > rect.y + rect.height - style.padding) {
-            break;
-        }
-
-        auto itemStyle = style.item;
-        if (i == selectedIndex) {
-            itemStyle.fill = style.selectedFill;
-        }
-
-        const Rect itemRect{rect.x + style.padding, y, itemWidth, style.itemHeight};
-        box(itemRect, itemStyle);
-        text({itemRect.x + 12.0f, itemRect.y, itemRect.width - 24.0f, itemRect.height}, items[i], {});
-
-        y += style.itemHeight + style.itemGap;
-    }
-}
-
-std::span<const Vertex> Canvas::vertices() const
-{
-    return vertices_;
 }
 
 std::vector<Vertex> Canvas::takeVertices()
