@@ -51,6 +51,7 @@ private:
 struct Vertex {
     Vec2 position;
     Color color;
+    Vec2 textureCoordinate;
 };
 
 struct Bitmap {
@@ -85,13 +86,16 @@ struct TextFieldStyle {
     Color cursor = Color::srgb(0xd3, 0xc6, 0xaa);
 };
 
+class TextureAtlas;
+struct TextureRegion;
+
 [[nodiscard]] float textWidth(std::string_view value, TextStyle style = {}, size_t endIndex = std::string_view::npos);
 [[nodiscard]] size_t textIndexAtOffset(std::string_view value, float offset, TextStyle style = {});
 [[nodiscard]] float textFieldScrollOffset(std::string_view value, TextStyle style, size_t cursorIndex, float visibleWidth);
 
 class Canvas {
 public:
-    Canvas(float width, float height);
+    Canvas(float width, float height, TextureAtlas& textureAtlas, std::vector<Vertex> reusableVertices = {});
 
     void pushClip(Rect rect);
     void popClip();
@@ -113,11 +117,13 @@ public:
 private:
     float width_ = 1.0f;
     float height_ = 1.0f;
+    TextureAtlas& textureAtlas_;
     std::vector<Vertex> vertices_;
     std::vector<Rect> clips_;
 
     [[nodiscard]] Vec2 toClipSpace(Vec2 point) const;
     void fillRect(Rect rect, Color color);
+    void fillTexturedRect(Rect rect, TextureRegion region, Color color);
     void strokeRect(Rect rect, float thickness, Color color);
     void clippedText(Rect bounds, float startX, std::string_view value, TextStyle style);
 };

@@ -1,11 +1,14 @@
 #include "bifrost/ui.hpp"
 
+#include "bifrost/texture_atlas.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <fontconfig/fontconfig.h>
@@ -390,10 +393,13 @@ float textFieldScrollOffset(std::string_view value, TextStyle style, size_t curs
     return std::max(cursorX - std::max(visibleWidth - 3.0f, 0.0f), 0.0f);
 }
 
-Canvas::Canvas(float width, float height)
+Canvas::Canvas(float width, float height, TextureAtlas& textureAtlas, std::vector<Vertex> reusableVertices)
     : width_(std::max(width, 1.0f)),
-      height_(std::max(height, 1.0f))
+      height_(std::max(height, 1.0f)),
+      textureAtlas_(textureAtlas),
+      vertices_(std::move(reusableVertices))
 {
+    vertices_.clear();
 }
 
 void Canvas::pushClip(Rect rect)
@@ -435,39 +441,7 @@ void Canvas::bitmap(Rect rect, const Bitmap& bitmap)
     if (bitmap.width == 0 || bitmap.height == 0 || bitmap.pixels.size() < pixelCount) {
         return;
     }
-
-    const float pixelWidth = rect.width / static_cast<float>(bitmap.width);
-    const float pixelHeight = rect.height / static_cast<float>(bitmap.height);
-    for (uint32_t y = 0; y < bitmap.height; ++y) {
-        uint32_t x = 0;
-        while (x < bitmap.width) {
-            Color color = bitmap.pixels[y * bitmap.width + x];
-            if (color.a <= 0.0f) {
-                ++x;
-                continue;
-            }
-
-            uint32_t spanWidth = 1;
-            while (x + spanWidth < bitmap.width) {
-                const Color next = bitmap.pixels[y * bitmap.width + x + spanWidth];
-                if (next.r != color.r || next.g != color.g || next.b != color.b || next.a != color.a) {
-                    break;
-                }
-                ++spanWidth;
-            }
-
-            fillRect(
-                {
-                    rect.x + static_cast<float>(x) * pixelWidth,
-                    rect.y + static_cast<float>(y) * pixelHeight,
-                    static_cast<float>(spanWidth) * pixelWidth,
-                    pixelHeight,
-                },
-                color
-            );
-            x += spanWidth;
-        }
-    }
+    fillTexturedRect(rect, textureAtlas_.bitmapRegion(bitmap), {});
 }
 
 void Canvas::text(Rect bounds, std::string_view value, TextStyle style)
@@ -510,43 +484,34 @@ void Canvas::clippedText(Rect bounds, float startX, std::string_view value, Text
             continue;
         }
 
-        const float glyphX = x + static_cast<float>(glyph->bitmapLeft);
-        const float glyphY = baseline - static_cast<float>(glyph->bitmapTop);
-        for (uint32_t row = 0; row < glyph->rows; ++row) {
-            uint32_t column = 0;
-            while (column < glyph->width) {
-                const uint8_t alpha = glyph->alpha[static_cast<size_t>(row) * glyph->width + column];
-                if (alpha == 0) {
-                    ++column;
-                    continue;
-                }
-
-                uint32_t spanWidth = 1;
-                while (column + spanWidth < glyph->width &&
-                       glyph->alpha[static_cast<size_t>(row) * glyph->width + column + spanWidth] == alpha) {
-                    ++spanWidth;
-                }
-
-                const float spanX = glyphX + static_cast<float>(column);
-                const float clippedSpanX = std::max(spanX, minX);
-                const float clippedSpanRight = std::min(spanX + static_cast<float>(spanWidth), maxX);
-                if (clippedSpanRight <= clippedSpanX) {
-                    column += spanWidth;
-                    continue;
-                }
-
-                Color glyphColor = style.color;
-                glyphColor.a *= static_cast<float>(alpha) / 255.0f;
-                fillRect(
-                    {
-                        clippedSpanX,
-                        glyphY + static_cast<float>(row),
-                        clippedSpanRight - clippedSpanX,
-                        1.0f,
-                    },
-                    glyphColor
+        if (glyph->width > 0 && glyph->rows > 0) {
+            const float glyphX = x + static_cast<float>(glyph->bitmapLeft);
+            const float glyphY = baseline - static_cast<float>(glyph->bitmapTop);
+            const float glyphRight = glyphX + static_cast<float>(glyph->width);
+            const float clippedGlyphX = std::max(glyphX, minX);
+            const float clippedGlyphRight = std::min(glyphRight, maxX);
+            if (clippedGlyphRight > clippedGlyphX) {
+                TextureRegion region = textureAtlas_.alphaMaskRegion(
+                    glyphCacheKey(fontPixelSize(style.size), faceIndex, codepoint.value),
+                    glyph->width,
+                    glyph->rows,
+                    glyph->alpha
                 );
-                column += spanWidth;
+                const float leftFraction = (clippedGlyphX - glyphX) / static_cast<float>(glyph->width);
+                const float rightFraction = (clippedGlyphRight - glyphX) / static_cast<float>(glyph->width);
+                const float textureWidth = region.bottomRight.x - region.topLeft.x;
+                region.bottomRight.x = region.topLeft.x + textureWidth * rightFraction;
+                region.topLeft.x += textureWidth * leftFraction;
+                fillTexturedRect(
+                    {
+                        clippedGlyphX,
+                        glyphY,
+                        clippedGlyphRight - clippedGlyphX,
+                        static_cast<float>(glyph->rows),
+                    },
+                    region,
+                    style.color
+                );
             }
         }
 
@@ -626,6 +591,15 @@ Vec2 Canvas::toClipSpace(Vec2 point) const
 
 void Canvas::fillRect(Rect rect, Color color)
 {
+    fillTexturedRect(rect, textureAtlas_.solidRegion(), color);
+}
+
+void Canvas::fillTexturedRect(Rect rect, TextureRegion region, Color color)
+{
+    if (rect.width <= 0.0f || rect.height <= 0.0f) {
+        return;
+    }
+    const Rect original = rect;
     if (!clips_.empty()) {
         const Rect& clip = clips_.back();
         const float left = std::max(rect.x, clip.x);
@@ -643,6 +617,29 @@ void Canvas::fillRect(Rect rect, Color color)
         return;
     }
 
+    const float leftFraction = (rect.x - original.x) / original.width;
+    const float rightFraction = (rect.x + rect.width - original.x) / original.width;
+    const float topFraction = (rect.y - original.y) / original.height;
+    const float bottomFraction = (rect.y + rect.height - original.y) / original.height;
+    const float textureWidth = region.bottomRight.x - region.topLeft.x;
+    const float textureHeight = region.bottomRight.y - region.topLeft.y;
+    const Vec2 textureTopLeft{
+        region.topLeft.x + textureWidth * leftFraction,
+        region.topLeft.y + textureHeight * topFraction,
+    };
+    const Vec2 textureTopRight{
+        region.topLeft.x + textureWidth * rightFraction,
+        textureTopLeft.y,
+    };
+    const Vec2 textureBottomRight{
+        textureTopRight.x,
+        region.topLeft.y + textureHeight * bottomFraction,
+    };
+    const Vec2 textureBottomLeft{
+        textureTopLeft.x,
+        textureBottomRight.y,
+    };
+
     const auto topLeft = toClipSpace({rect.x, rect.y});
     const auto topRight = toClipSpace({rect.x + rect.width, rect.y});
     const auto bottomRight = toClipSpace({rect.x + rect.width, rect.y + rect.height});
@@ -651,12 +648,12 @@ void Canvas::fillRect(Rect rect, Color color)
     vertices_.insert(
         vertices_.end(),
         {
-            {topLeft, color},
-            {bottomLeft, color},
-            {bottomRight, color},
-            {topLeft, color},
-            {bottomRight, color},
-            {topRight, color},
+            {topLeft, color, textureTopLeft},
+            {bottomLeft, color, textureBottomLeft},
+            {bottomRight, color, textureBottomRight},
+            {topLeft, color, textureTopLeft},
+            {bottomRight, color, textureBottomRight},
+            {topRight, color, textureTopRight},
         }
     );
 }

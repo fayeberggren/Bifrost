@@ -22,12 +22,14 @@ add_executable(bifrost
     src/app_input.cpp
     src/app_ui.cpp
     src/app_vulkan.cpp
+    src/app_vulkan_texture.cpp
     src/app_wayland.cpp
     src/config.cpp
     src/desktop_entry.cpp
     src/io.cpp
     src/layer_shell.cpp
     src/main.cpp
+    src/texture_atlas.cpp
     src/ui.cpp
 )
 

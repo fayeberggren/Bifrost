@@ -5,6 +5,7 @@
 
 #include "bifrost/layer_shell.hpp"
 #include "bifrost/desktop_entry.hpp"
+#include "bifrost/texture_atlas.hpp"
 #include "bifrost/ui.hpp"
 #include "bifrost/config.hpp"
 
@@ -140,6 +141,21 @@ private:
     std::array<VkBuffer, maxFramesInFlight> vertexBuffers{};
     std::array<VkDeviceMemory, maxFramesInFlight> vertexBufferMemories{};
     std::array<VkDeviceSize, maxFramesInFlight> vertexBufferCapacities{};
+    std::array<void*, maxFramesInFlight> vertexBufferMappings{};
+    ui::TextureAtlas textureAtlas;
+    VkDescriptorSetLayout textureAtlasDescriptorSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool textureAtlasDescriptorPool = VK_NULL_HANDLE;
+    VkSampler textureAtlasSampler = VK_NULL_HANDLE;
+    std::array<VkImage, maxFramesInFlight> textureAtlasImages{};
+    std::array<VkDeviceMemory, maxFramesInFlight> textureAtlasImageMemories{};
+    std::array<VkImageView, maxFramesInFlight> textureAtlasImageViews{};
+    std::array<VkDescriptorSet, maxFramesInFlight> textureAtlasDescriptorSets{};
+    std::array<VkBuffer, maxFramesInFlight> textureAtlasStagingBuffers{};
+    std::array<VkDeviceMemory, maxFramesInFlight> textureAtlasStagingMemories{};
+    std::array<VkDeviceSize, maxFramesInFlight> textureAtlasStagingCapacities{};
+    std::array<uint64_t, maxFramesInFlight> textureAtlasImageGenerations{};
+    std::array<uint64_t, maxFramesInFlight> pendingTextureAtlasGenerations{};
+    std::array<bool, maxFramesInFlight> textureAtlasImagesInitialized{};
     std::vector<ui::Vertex> uiVertices;
     bool uiDirty = true;
 
@@ -225,6 +241,7 @@ private:
     void createSwapchain();
     void createImageViews();
     void createRenderPass();
+    void createTextureAtlasDescriptorSetLayout();
     void createGraphicsPipeline();
     void createFramebuffers();
     void createCommandPool();
@@ -238,6 +255,10 @@ private:
     void destroyUiVertexBuffer();
     void destroyUiVertexBuffer(size_t frameIndex);
     void uploadUiVertexBuffer(size_t frameIndex);
+    void createTextureAtlasResources();
+    void destroyTextureAtlasResources();
+    void prepareTextureAtlasUpload(size_t frameIndex);
+    void recordTextureAtlasUpload(VkCommandBuffer commandBuffer, size_t frameIndex);
     void rebuildUi();
     void refreshUi();
     void flushPointerScroll();

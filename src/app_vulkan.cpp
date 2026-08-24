@@ -67,9 +67,11 @@ void App::initVulkan()
     createSwapchain();
     createImageViews();
     createRenderPass();
+    createTextureAtlasDescriptorSetLayout();
     createGraphicsPipeline();
     createFramebuffers();
     createCommandPool();
+    createTextureAtlasResources();
     const auto animationStart = std::chrono::steady_clock::now();
     backgroundTintFadeStart = animationStart;
     mainMenuAnimationStart = animationStart;
@@ -311,6 +313,19 @@ void App::createGraphicsPipeline()
     fragShaderStageInfo.module = fragShaderModule.get();
     fragShaderStageInfo.pName = "main";
 
+    const VkBool32 premultipliedOutput =
+        swapchainCompositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR ||
+        swapchainCompositeAlpha == VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    VkSpecializationMapEntry premultipliedOutputEntry{};
+    premultipliedOutputEntry.constantID = 0;
+    premultipliedOutputEntry.size = sizeof(premultipliedOutput);
+    VkSpecializationInfo fragmentSpecialization{};
+    fragmentSpecialization.mapEntryCount = 1;
+    fragmentSpecialization.pMapEntries = &premultipliedOutputEntry;
+    fragmentSpecialization.dataSize = sizeof(premultipliedOutput);
+    fragmentSpecialization.pData = &premultipliedOutput;
+    fragShaderStageInfo.pSpecializationInfo = &fragmentSpecialization;
+
     VkPipelineShaderStageCreateInfo shaderStages[] = {vertShaderStageInfo, fragShaderStageInfo};
 
     VkVertexInputBindingDescription bindingDescription{};
@@ -318,7 +333,7 @@ void App::createGraphicsPipeline()
     bindingDescription.stride = sizeof(ui::Vertex);
     bindingDescription.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
-    std::array<VkVertexInputAttributeDescription, 2> attributeDescriptions{};
+    std::array<VkVertexInputAttributeDescription, 3> attributeDescriptions{};
     attributeDescriptions[0].binding = 0;
     attributeDescriptions[0].location = 0;
     attributeDescriptions[0].format = VK_FORMAT_R32G32_SFLOAT;
@@ -327,6 +342,10 @@ void App::createGraphicsPipeline()
     attributeDescriptions[1].location = 1;
     attributeDescriptions[1].format = VK_FORMAT_R32G32B32A32_SFLOAT;
     attributeDescriptions[1].offset = offsetof(ui::Vertex, color);
+    attributeDescriptions[2].binding = 0;
+    attributeDescriptions[2].location = 2;
+    attributeDescriptions[2].format = VK_FORMAT_R32G32_SFLOAT;
+    attributeDescriptions[2].offset = offsetof(ui::Vertex, textureCoordinate);
 
     VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
     vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -392,6 +411,8 @@ void App::createGraphicsPipeline()
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pipelineLayoutInfo.setLayoutCount = 1;
+    pipelineLayoutInfo.pSetLayouts = &textureAtlasDescriptorSetLayout;
     if (vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &pipelineLayout) != VK_SUCCESS) {
         throw std::runtime_error("failed to create pipeline layout");
     }
@@ -512,6 +533,7 @@ void App::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex
     if (vkBeginCommandBuffer(commandBuffer, &beginInfo) != VK_SUCCESS) {
         throw std::runtime_error("failed to begin command buffer");
     }
+    recordTextureAtlasUpload(commandBuffer, frameIndex);
 
     const float fadeProgress = (closing ? closeFadeOutStartBackgroundOpacity : backgroundTintFadeProgress()) *
                                closeFadeOutOpacity();
@@ -540,6 +562,16 @@ void App::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex
 
     vkCmdBeginRenderPass(commandBuffer, &renderPassInfo, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline);
+    vkCmdBindDescriptorSets(
+        commandBuffer,
+        VK_PIPELINE_BIND_POINT_GRAPHICS,
+        pipelineLayout,
+        0,
+        1,
+        &textureAtlasDescriptorSets[frameIndex],
+        0,
+        nullptr
+    );
     if (vertexBuffers[frameIndex] != VK_NULL_HANDLE && !uiVertices.empty()) {
         VkBuffer frameVertexBuffers[] = {vertexBuffers[frameIndex]};
         VkDeviceSize offsets[] = {0};
@@ -603,6 +635,7 @@ bool App::drawFrame()
         rebuildUi();
         uiDirty = false;
     }
+    prepareTextureAtlasUpload(currentFrame);
     uploadUiVertexBuffer(currentFrame);
 
     vkResetFences(device, 1, &inFlightFences[currentFrame]);
@@ -735,9 +768,14 @@ void App::destroyUiVertexBuffer(size_t frameIndex)
         vertexBuffers[frameIndex] = VK_NULL_HANDLE;
         vertexBufferMemories[frameIndex] = VK_NULL_HANDLE;
         vertexBufferCapacities[frameIndex] = 0;
+        vertexBufferMappings[frameIndex] = nullptr;
         return;
     }
 
+    if (vertexBufferMappings[frameIndex] != nullptr) {
+        vkUnmapMemory(device, vertexBufferMemories[frameIndex]);
+        vertexBufferMappings[frameIndex] = nullptr;
+    }
     if (vertexBuffers[frameIndex] != VK_NULL_HANDLE) {
         vkDestroyBuffer(device, vertexBuffers[frameIndex], nullptr);
         vertexBuffers[frameIndex] = VK_NULL_HANDLE;
@@ -767,14 +805,20 @@ void App::uploadUiVertexBuffer(size_t frameIndex)
             vertexBufferMemories[frameIndex]
         );
         vertexBufferCapacities[frameIndex] = bufferSize;
+        if (vkMapMemory(
+                device,
+                vertexBufferMemories[frameIndex],
+                0,
+                vertexBufferCapacities[frameIndex],
+                0,
+                &vertexBufferMappings[frameIndex]
+            ) != VK_SUCCESS) {
+            destroyUiVertexBuffer(frameIndex);
+            throw std::runtime_error("failed to persistently map UI vertex buffer memory");
+        }
     }
 
-    void* data = nullptr;
-    if (vkMapMemory(device, vertexBufferMemories[frameIndex], 0, bufferSize, 0, &data) != VK_SUCCESS) {
-        throw std::runtime_error("failed to map UI vertex buffer memory");
-    }
-    std::memcpy(data, uiVertices.data(), static_cast<size_t>(bufferSize));
-    vkUnmapMemory(device, vertexBufferMemories[frameIndex]);
+    std::memcpy(vertexBufferMappings[frameIndex], uiVertices.data(), static_cast<size_t>(bufferSize));
 }
 
 VkShaderModule App::createShaderModule(std::span<const uint32_t> code)

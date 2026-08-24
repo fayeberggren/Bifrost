@@ -71,14 +71,6 @@ ui::Color colorWithOpacity(ui::Color color, float opacity)
     return color;
 }
 
-ui::Color premultipliedColor(ui::Color color)
-{
-    color.r *= color.a;
-    color.g *= color.a;
-    color.b *= color.a;
-    return color;
-}
-
 float animationProgress(std::chrono::steady_clock::time_point start, std::chrono::milliseconds duration)
 {
     if (!config().animation.enabled || duration <= std::chrono::milliseconds{0}) {
@@ -448,7 +440,12 @@ void App::rebuildUi()
     uiVertices.clear();
     clampDesktopNavigation();
 
-    ui::Canvas canvas(static_cast<float>(swapchainExtent.width), static_cast<float>(swapchainExtent.height));
+    ui::Canvas canvas(
+        static_cast<float>(swapchainExtent.width),
+        static_cast<float>(swapchainExtent.height),
+        textureAtlas,
+        std::move(uiVertices)
+    );
     ensureDesktopEntryCaches();
     const std::string& query = filteredDesktopEntryQuery;
     const ui::ListStyle listStyle = desktopListStyle();
@@ -830,11 +827,6 @@ void App::rebuildUi()
         }
     }
 
-    if (premultipliedSwapchain) {
-        for (ui::Vertex& vertex : uiVertices) {
-            vertex.color = premultipliedColor(vertex.color);
-        }
-    }
 }
 
 } // namespace bifrost
