@@ -1,6 +1,7 @@
 #include "bifrost/desktop_entry.hpp"
 
 #include "bifrost/config.hpp"
+#include "bifrost/icon_cache.hpp"
 
 #include <algorithm>
 #include <array>
@@ -649,9 +650,14 @@ ui::Bitmap loadIconImpl(std::string_view iconName)
         iconNames.push_back("application-x-executable");
         iconNames.push_back("package-x-generic");
     }
+    const uint32_t iconSize = static_cast<uint32_t>(std::max(config().layout.desktop_icon_size, 1.0f));
 
     for (const auto name : iconNames) {
         for (const auto& iconPath : resolveIconPaths(name)) {
+            if (std::optional<ui::Bitmap> cached = icon_cache::load(iconPath, iconSize)) {
+                return cacheAndReturn(std::move(*cached));
+            }
+
             const std::string extension = lowercase(iconPath.extension().string());
             ui::Bitmap bitmap = extension == ".svg" ? loadSvgBitmap(iconPath) : loadPixbufBitmap(iconPath);
             if (bitmap.pixels.empty() && extension == ".svg") {
@@ -660,6 +666,7 @@ ui::Bitmap loadIconImpl(std::string_view iconName)
                 bitmap = loadSvgBitmap(iconPath);
             }
             if (!bitmap.pixels.empty()) {
+                icon_cache::store(iconPath, iconSize, bitmap);
                 return cacheAndReturn(std::move(bitmap));
             }
         }

@@ -26,6 +26,7 @@ add_executable(bifrost
     src/app_wayland.cpp
     src/config.cpp
     src/desktop_entry.cpp
+    src/icon_cache.cpp
     src/io.cpp
     src/layer_shell.cpp
     src/main.cpp

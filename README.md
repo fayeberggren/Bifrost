@@ -124,6 +124,15 @@ The current state files are:
 - `pinned-apps`
 - `app-rankings`
 
+## Cache
+
+Bifröst caches decoded application icons under:
+
+- `$XDG_CACHE_HOME/bifrost/icons/`
+- `$HOME/.cache/bifrost/icons/` when `XDG_CACHE_HOME` is unset
+
+Bifröst replaces an entry when its source file or the configured icon size changes. You can delete the icon cache. Bifröst rebuilds each icon when it next needs the icon.
+
 ## Development
 
 See [Development](docs/development.md) for the project layout, build notes, shader compilation, and implementation details.
