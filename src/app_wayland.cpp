@@ -76,6 +76,8 @@ void App::registryGlobal(void* data, wl_registry* registry, uint32_t name, const
         ));
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
         app->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 9u)));
+    } else if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+        app->clipboard.bindManager(registry, name, version);
     } else if (std::strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
         app->layerShell = static_cast<zwlr_layer_shell_v1*>(wl_registry_bind(
             registry,
@@ -178,7 +180,7 @@ void App::keyboardLeave(void* data, wl_keyboard*, uint32_t, wl_surface*)
     static_cast<App*>(data)->stopKeyRepeat();
 }
 
-void App::keyboardKey(void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state)
+void App::keyboardKey(void* data, wl_keyboard*, uint32_t serial, uint32_t, uint32_t key, uint32_t state)
 {
     auto* app = static_cast<App*>(data);
 
@@ -197,6 +199,7 @@ void App::keyboardKey(void* data, wl_keyboard*, uint32_t, uint32_t, uint32_t key
         return;
     }
 
+    app->lastInputSerial = serial;
     const bool handled = app->handleKey(key, true);
     if (handled) {
         app->beginKeyRepeat(key);
@@ -254,7 +257,7 @@ void App::pointerMotion(void* data, wl_pointer*, uint32_t, wl_fixed_t surfaceX, 
     }
 }
 
-void App::pointerButton(void* data, wl_pointer*, uint32_t, uint32_t time, uint32_t button, uint32_t state)
+void App::pointerButton(void* data, wl_pointer*, uint32_t serial, uint32_t time, uint32_t button, uint32_t state)
 {
     auto* app = static_cast<App*>(data);
     if (app->closing) {
@@ -266,6 +269,7 @@ void App::pointerButton(void* data, wl_pointer*, uint32_t, uint32_t time, uint32
     }
 
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        app->lastInputSerial = serial;
         const ui::Rect field = app->textFieldRect();
         if (app->pointerX >= field.x && app->pointerX <= field.x + field.width &&
             app->pointerY >= field.y && app->pointerY <= field.y + field.height) {
@@ -408,6 +412,7 @@ void App::initWindow()
         seatName,
     };
     wl_seat_add_listener(seat, &seatListener, this);
+    clipboard.initialize(display, seat);
     wl_display_roundtrip(display);
 
     waylandSurface = wl_compositor_create_surface(compositor);
@@ -581,6 +586,7 @@ void App::cleanup()
         close(keyboardRepeatTimerFd);
         keyboardRepeatTimerFd = -1;
     }
+    clipboard.reset();
     if (pointer != nullptr) {
         wl_pointer_release(pointer);
         pointer = nullptr;

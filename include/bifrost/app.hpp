@@ -4,6 +4,7 @@
 #include <vulkan/vulkan.h>
 
 #include "bifrost/layer_shell.hpp"
+#include "bifrost/clipboard.hpp"
 #include "bifrost/desktop_entry.hpp"
 #include "bifrost/texture_atlas.hpp"
 #include "bifrost/ui.hpp"
@@ -62,6 +63,8 @@ private:
     wl_seat* seat = nullptr;
     wl_keyboard* keyboard = nullptr;
     wl_pointer* pointer = nullptr;
+    Clipboard clipboard;
+    uint32_t lastInputSerial = 0;
     xkb_context* xkbContext = nullptr;
     xkb_keymap* xkbKeymap = nullptr;
     xkb_state* xkbState = nullptr;
@@ -283,7 +286,7 @@ private:
     void moveCursor(size_t nextIndex, bool extendSelection);
     void moveCursorByWord(bool forward, bool extendSelection);
     void selectAllText();
-    void copySelectionToClipboard() const;
+    void copySelectionToClipboard();
     void cutSelectionToClipboard();
     void pasteFromClipboard();
     void resetDesktopNavigation();

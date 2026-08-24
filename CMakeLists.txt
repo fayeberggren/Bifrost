@@ -36,6 +36,7 @@ add_executable(bifrost
     src/app_vulkan.cpp
     src/app_vulkan_texture.cpp
     src/app_wayland.cpp
+    src/clipboard.cpp
     src/config.cpp
     src/desktop_entry.cpp
     src/icon_cache.cpp

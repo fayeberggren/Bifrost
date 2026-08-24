@@ -6,7 +6,6 @@
 #include <array>
 #include <cctype>
 #include <chrono>
-#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -502,22 +501,17 @@ void App::selectAllText()
     refreshUi();
 }
 
-void App::copySelectionToClipboard() const
+void App::copySelectionToClipboard()
 {
     if (!hasTextSelection()) {
         return;
     }
 
-    FILE* pipe = popen("wl-copy", "w");
-    if (pipe == nullptr) {
-        return;
-    }
     const std::string_view selection{
         textFieldValue.data() + textSelectionStart(),
         textSelectionEnd() - textSelectionStart(),
     };
-    fwrite(selection.data(), 1, selection.size(), pipe);
-    pclose(pipe);
+    static_cast<void>(clipboard.setText(selection, lastInputSerial));
 }
 
 void App::cutSelectionToClipboard()
@@ -526,27 +520,22 @@ void App::cutSelectionToClipboard()
         return;
     }
 
-    copySelectionToClipboard();
+    const std::string_view selection{
+        textFieldValue.data() + textSelectionStart(),
+        textSelectionEnd() - textSelectionStart(),
+    };
+    if (!clipboard.setText(selection, lastInputSerial)) {
+        return;
+    }
     deleteSelection();
     refreshUi();
 }
 
 void App::pasteFromClipboard()
 {
-    FILE* pipe = popen("wl-paste -n -t text", "r");
-    if (pipe == nullptr) {
-        return;
+    if (std::optional<std::string> pasted = clipboard.text(); pasted.has_value()) {
+        insertText(*pasted);
     }
-
-    std::string pasted;
-    std::array<char, 256> buffer{};
-    while (const size_t count = fread(buffer.data(), 1, buffer.size(), pipe)) {
-        pasted.append(buffer.data(), count);
-    }
-    if (pclose(pipe) != 0) {
-        return;
-    }
-    insertText(pasted);
 }
 
 } // namespace bifrost
