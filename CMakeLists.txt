@@ -18,6 +18,7 @@ pkg_check_modules(LIBRSVG REQUIRED IMPORTED_TARGET librsvg-2.0)
 
 add_executable(bifrost
     src/app.cpp
+    src/app_desktop.cpp
     src/app_input.cpp
     src/app_ui.cpp
     src/app_vulkan.cpp

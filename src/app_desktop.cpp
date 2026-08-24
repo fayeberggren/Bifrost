@@ -1,0 +1,1225 @@
+#include "bifrost/app.hpp"
+
+#include "bifrost/config.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cctype>
+#include <cstddef>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <numbers>
+#include <optional>
+#include <set>
+#include <span>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <unistd.h>
+
+#include <cairo.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <librsvg/rsvg.h>
+
+namespace bifrost {
+namespace {
+
+const size_t maxVisibleDesktopEntries = config().layout.max_visible_entries;
+const float desktopIconSize = config().layout.desktop_icon_size;
+const float desktopPinIconSize = config().layout.pin_icon_size;
+constexpr double desktopEntryRankingHalfLifeSeconds = 14.0 * 24.0 * 60.0 * 60.0;
+constexpr double desktopEntryRankingEpsilon = 0.0001;
+constexpr std::string_view pinIconSvg =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d3c6aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>)";
+
+struct CairoDeleter {
+    void operator()(cairo_t* cairo) const
+    {
+        if (cairo != nullptr) {
+            cairo_destroy(cairo);
+        }
+    }
+};
+
+struct CairoSurfaceDeleter {
+    void operator()(cairo_surface_t* surface) const
+    {
+        if (surface != nullptr) {
+            cairo_surface_destroy(surface);
+        }
+    }
+};
+
+struct GObjectDeleter {
+    void operator()(gpointer object) const
+    {
+        if (object != nullptr) {
+            g_object_unref(object);
+        }
+    }
+};
+
+using CairoPtr = std::unique_ptr<cairo_t, CairoDeleter>;
+using CairoSurfacePtr = std::unique_ptr<cairo_surface_t, CairoSurfaceDeleter>;
+using GdkPixbufPtr = std::unique_ptr<GdkPixbuf, GObjectDeleter>;
+using RsvgHandlePtr = std::unique_ptr<RsvgHandle, GObjectDeleter>;
+
+void clearGError(GError*& error)
+{
+    if (error != nullptr) {
+        g_error_free(error);
+        error = nullptr;
+    }
+}
+
+std::string trim(std::string_view value)
+{
+    size_t start = 0;
+    while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start])) != 0) {
+        ++start;
+    }
+
+    size_t end = value.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(value[end - 1])) != 0) {
+        --end;
+    }
+
+    return std::string(value.substr(start, end - start));
+}
+
+std::string lowercase(std::string_view value)
+{
+    std::string lowered;
+    lowered.reserve(value.size());
+    for (const char character : value) {
+        lowered.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
+    }
+    return lowered;
+}
+
+
+float linearToSrgb(float channel)
+{
+    channel = std::clamp(channel, 0.0f, 1.0f);
+    if (channel <= 0.0031308f) {
+        return channel * 12.92f;
+    }
+    return 1.055f * std::pow(channel, 1.0f / 2.4f) - 0.055f;
+}
+
+
+std::string searchAcronymImpl(std::string_view value)
+{
+    std::string acronym;
+    bool tokenStart = true;
+    bool previousWasLowercase = false;
+
+    for (size_t i = 0; i < value.size(); ++i) {
+        const auto unsignedCharacter = static_cast<unsigned char>(value[i]);
+        if (std::isalnum(unsignedCharacter) == 0) {
+            tokenStart = true;
+            previousWasLowercase = false;
+            continue;
+        }
+
+        const bool uppercase = std::isupper(unsignedCharacter) != 0;
+        const bool lowercaseCharacter = std::islower(unsignedCharacter) != 0;
+        if (tokenStart || (uppercase && previousWasLowercase)) {
+            acronym.push_back(static_cast<char>(std::tolower(unsignedCharacter)));
+        }
+
+        tokenStart = false;
+        previousWasLowercase = lowercaseCharacter;
+    }
+
+    return acronym;
+}
+
+
+bool desktopEntryMatchesQuery(const DesktopEntry& entry, std::string_view query)
+{
+    return entry.searchText.find(query) != std::string::npos ||
+        entry.searchAcronym.find(query) != std::string::npos;
+}
+
+bool desktopEntryNameMatchesQuery(const DesktopEntry& entry, std::string_view query)
+{
+    return entry.searchNameText.find(query) != std::string::npos ||
+        entry.searchNameAcronym.find(query) != std::string::npos;
+}
+
+int desktopEntryMatchRank(const DesktopEntry& entry, std::string_view query)
+{
+    if (desktopEntryNameMatchesQuery(entry, query)) {
+        return 0;
+    }
+    if (desktopEntryMatchesQuery(entry, query)) {
+        return 1;
+    }
+    return 2;
+}
+
+int64_t currentUnixTimestamp()
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()
+    ).count();
+}
+
+double desktopEntryRankingScore(const DesktopEntry& entry, int64_t now)
+{
+    if (entry.rankingScore <= 0.0 || entry.rankingUpdatedAt <= 0) {
+        return 0.0;
+    }
+
+    const double ageSeconds = static_cast<double>(std::max<int64_t>(now - entry.rankingUpdatedAt, 0));
+    return entry.rankingScore * std::pow(0.5, ageSeconds / desktopEntryRankingHalfLifeSeconds);
+}
+
+bool desktopEntryOrderLessAt(const DesktopEntry* left, const DesktopEntry* right, int64_t now)
+{
+    if (left->pinned != right->pinned) {
+        return left->pinned;
+    }
+    if (left->pinned && left->pinOrder != right->pinOrder) {
+        return left->pinOrder < right->pinOrder;
+    }
+
+    const double leftScore = desktopEntryRankingScore(*left, now);
+    const double rightScore = desktopEntryRankingScore(*right, now);
+    if (std::abs(leftScore - rightScore) > desktopEntryRankingEpsilon) {
+        return leftScore > rightScore;
+    }
+
+    return left->name < right->name;
+}
+
+template <typename Entry>
+void sortDesktopEntryPointers(std::vector<Entry*>& entries, std::string_view query)
+{
+    const int64_t now = currentUnixTimestamp();
+    if (query.empty()) {
+        std::ranges::stable_sort(entries, [now](const DesktopEntry* left, const DesktopEntry* right) {
+            return desktopEntryOrderLessAt(left, right, now);
+        });
+        return;
+    }
+
+    std::ranges::stable_sort(entries, [query, now](const DesktopEntry* left, const DesktopEntry* right) {
+        const int leftRank = desktopEntryMatchRank(*left, query);
+        const int rightRank = desktopEntryMatchRank(*right, query);
+        if (leftRank != rightRank) {
+            return leftRank < rightRank;
+        }
+        return desktopEntryOrderLessAt(left, right, now);
+    });
+}
+
+template <typename Entry>
+std::vector<Entry*> matchingDesktopEntryPointers(std::span<Entry> desktopEntries, std::string_view query)
+{
+    std::vector<Entry*> entries;
+    entries.reserve(desktopEntries.size());
+    for (Entry& entry : desktopEntries) {
+        if (query.empty() || desktopEntryMatchesQuery(entry, query)) {
+            entries.push_back(&entry);
+        }
+    }
+
+    sortDesktopEntryPointers(entries, query);
+    return entries;
+}
+
+bool parseBool(std::string_view value)
+{
+    const std::string normalized = lowercase(trim(value));
+    return normalized == "true" || normalized == "1";
+}
+
+
+std::vector<std::filesystem::path> xdgDataDirs()
+{
+    std::vector<std::filesystem::path> dirs;
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        dirs.emplace_back(std::filesystem::path(home) / ".local/share");
+    }
+
+    if (const char* dataDirs = std::getenv("XDG_DATA_DIRS"); dataDirs != nullptr && *dataDirs != '\0') {
+        std::string_view rawDirs(dataDirs);
+        size_t start = 0;
+        while (start <= rawDirs.size()) {
+            const size_t separator = rawDirs.find(':', start);
+            const std::string_view dir = rawDirs.substr(
+                start,
+                separator == std::string_view::npos ? std::string_view::npos : separator - start
+            );
+            if (!dir.empty()) {
+                dirs.emplace_back(dir);
+            }
+            if (separator == std::string_view::npos) {
+                break;
+            }
+            start = separator + 1;
+        }
+    } else {
+        dirs.emplace_back("/usr/local/share");
+        dirs.emplace_back("/usr/share");
+    }
+
+    return dirs;
+}
+
+std::vector<std::filesystem::path> resolveIconPaths(std::string_view iconName)
+{
+    if (iconName.empty()) {
+        return {};
+    }
+
+    const std::filesystem::path iconPath(iconName);
+    std::error_code error;
+    if (iconPath.is_absolute() && std::filesystem::is_regular_file(iconPath, error)) {
+        return {iconPath};
+    }
+
+    std::vector<std::string> filenames;
+    if (iconPath.parent_path().empty()) {
+        filenames = {
+            std::string(iconName) + ".png",
+            std::string(iconName) + ".svg",
+            std::string(iconName) + ".xpm",
+            std::string(iconName),
+        };
+    } else {
+        filenames = {std::string(iconName)};
+    }
+
+    std::vector<std::filesystem::path> searchRoots;
+    for (const auto& dataDir : xdgDataDirs()) {
+        searchRoots.emplace_back(dataDir / "icons");
+        searchRoots.emplace_back(dataDir / "pixmaps");
+    }
+
+    std::vector<std::filesystem::path> paths;
+    const auto addPath = [&](const std::filesystem::path& path) {
+        if (std::ranges::find(paths, path) == paths.end()) {
+            paths.push_back(path);
+        }
+    };
+
+    for (const auto& root : searchRoots) {
+        if (!std::filesystem::is_directory(root, error)) {
+            continue;
+        }
+
+        for (const auto& filename : filenames) {
+            const std::filesystem::path direct = root / filename;
+            if (std::filesystem::is_regular_file(direct, error)) {
+                addPath(direct);
+            }
+        }
+
+        for (std::filesystem::recursive_directory_iterator it(
+                 root,
+                 std::filesystem::directory_options::skip_permission_denied,
+                 error
+             ),
+             end;
+             !error && it != end;
+             it.increment(error)) {
+            if (!it->is_regular_file(error)) {
+                continue;
+            }
+            for (const auto& filename : filenames) {
+                if (it->path().filename() == filename) {
+                    addPath(it->path());
+                }
+            }
+        }
+    }
+
+    return paths;
+}
+
+std::filesystem::path stateDirectory()
+{
+    if (const char* stateHome = std::getenv("XDG_STATE_HOME"); stateHome != nullptr && *stateHome != '\0') {
+        return std::filesystem::path(stateHome) / "bifrost";
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        return std::filesystem::path(home) / ".local/state/bifrost";
+    }
+    return std::filesystem::path(".bifrost-state");
+}
+
+std::filesystem::path pinnedDesktopEntriesPath()
+{
+    return stateDirectory() / "pinned-apps";
+}
+
+std::filesystem::path desktopEntryRankingsPath()
+{
+    return stateDirectory() / "app-rankings";
+}
+
+ui::Bitmap pixbufToBitmap(GdkPixbuf* pixbuf)
+{
+    if (pixbuf == nullptr) {
+        return {};
+    }
+
+    const int width = gdk_pixbuf_get_width(pixbuf);
+    const int height = gdk_pixbuf_get_height(pixbuf);
+    const int channels = gdk_pixbuf_get_n_channels(pixbuf);
+    const int rowStride = gdk_pixbuf_get_rowstride(pixbuf);
+    const bool hasAlpha = gdk_pixbuf_get_has_alpha(pixbuf) != 0;
+    const auto* pixels = gdk_pixbuf_get_pixels(pixbuf);
+
+    ui::Bitmap bitmap{
+        .width = static_cast<uint32_t>(std::max(width, 0)),
+        .height = static_cast<uint32_t>(std::max(height, 0)),
+        .pixels = {},
+    };
+    bitmap.pixels.reserve(static_cast<size_t>(bitmap.width) * bitmap.height);
+    for (uint32_t y = 0; y < bitmap.height; ++y) {
+        const guchar* row = pixels + static_cast<size_t>(y) * static_cast<size_t>(rowStride);
+        for (uint32_t x = 0; x < bitmap.width; ++x) {
+            const guchar* pixel = row + static_cast<size_t>(x) * static_cast<size_t>(channels);
+            const float alpha = hasAlpha ? static_cast<float>(pixel[3]) / 255.0f : 1.0f;
+            bitmap.pixels.push_back(ui::Color::srgb(pixel[0], pixel[1], pixel[2], alpha));
+        }
+    }
+
+    return bitmap;
+}
+
+ui::Bitmap cairoSurfaceToBitmap(cairo_surface_t* surface)
+{
+    if (surface == nullptr || cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+        return {};
+    }
+
+    cairo_surface_flush(surface);
+    const int width = cairo_image_surface_get_width(surface);
+    const int height = cairo_image_surface_get_height(surface);
+    const int stride = cairo_image_surface_get_stride(surface);
+    const unsigned char* data = cairo_image_surface_get_data(surface);
+    if (width <= 0 || height <= 0 || data == nullptr) {
+        return {};
+    }
+
+    ui::Bitmap bitmap{
+        .width = static_cast<uint32_t>(width),
+        .height = static_cast<uint32_t>(height),
+        .pixels = {},
+    };
+    bitmap.pixels.reserve(static_cast<size_t>(bitmap.width) * bitmap.height);
+
+    for (uint32_t y = 0; y < bitmap.height; ++y) {
+        const unsigned char* row = data + static_cast<size_t>(y) * static_cast<size_t>(stride);
+        for (uint32_t x = 0; x < bitmap.width; ++x) {
+            const unsigned char* pixel = row + static_cast<size_t>(x) * 4;
+            const float alpha = static_cast<float>(pixel[3]) / 255.0f;
+            const float red = alpha > 0.0f ? static_cast<float>(pixel[2]) / 255.0f / alpha : 0.0f;
+            const float green = alpha > 0.0f ? static_cast<float>(pixel[1]) / 255.0f / alpha : 0.0f;
+            const float blue = alpha > 0.0f ? static_cast<float>(pixel[0]) / 255.0f / alpha : 0.0f;
+            bitmap.pixels.push_back(ui::Color::srgb(
+                static_cast<uint8_t>(std::clamp(red, 0.0f, 1.0f) * 255.0f),
+                static_cast<uint8_t>(std::clamp(green, 0.0f, 1.0f) * 255.0f),
+                static_cast<uint8_t>(std::clamp(blue, 0.0f, 1.0f) * 255.0f),
+                alpha
+            ));
+        }
+    }
+
+    return bitmap;
+}
+
+void appendRoundedRectangle(cairo_t* cairo, double x, double y, double width, double height, double radius)
+{
+    cairo_new_sub_path(cairo);
+    cairo_arc(cairo, x + width - radius, y + radius, radius, -std::numbers::pi / 2.0, 0.0);
+    cairo_arc(cairo, x + width - radius, y + height - radius, radius, 0.0, std::numbers::pi / 2.0);
+    cairo_arc(cairo, x + radius, y + height - radius, radius, std::numbers::pi / 2.0, std::numbers::pi);
+    cairo_arc(cairo, x + radius, y + radius, radius, std::numbers::pi, std::numbers::pi * 1.5);
+    cairo_close_path(cairo);
+}
+
+ui::Bitmap drawDefaultDesktopIconBitmap()
+{
+    CairoSurfacePtr surface(cairo_image_surface_create(
+        CAIRO_FORMAT_ARGB32,
+        static_cast<int>(desktopIconSize),
+        static_cast<int>(desktopIconSize)
+    ));
+    CairoPtr cairo(cairo_create(surface.get()));
+    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_CLEAR);
+    cairo_paint(cairo.get());
+    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_OVER);
+
+    constexpr double sourceSize = 24.0;
+    const double scale = static_cast<double>(desktopIconSize) / sourceSize;
+    cairo_scale(cairo.get(), scale, scale);
+    const ui::Color iconColor = config().colours.icon;
+    cairo_set_source_rgba(
+        cairo.get(),
+        linearToSrgb(iconColor.r),
+        linearToSrgb(iconColor.g),
+        linearToSrgb(iconColor.b),
+        iconColor.a
+    );
+    cairo_set_line_width(cairo.get(), 2.0);
+    cairo_set_line_cap(cairo.get(), CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cairo.get(), CAIRO_LINE_JOIN_ROUND);
+
+    appendRoundedRectangle(cairo.get(), 3.0, 3.0, 18.0, 18.0, 2.0);
+    cairo_stroke(cairo.get());
+
+    cairo_arc(cairo.get(), 9.0, 9.0, 2.0, 0.0, std::numbers::pi * 2.0);
+    cairo_stroke(cairo.get());
+
+    cairo_move_to(cairo.get(), 21.0, 15.0);
+    cairo_line_to(cairo.get(), 17.914, 11.914);
+    cairo_curve_to(cairo.get(), 17.133, 11.133, 15.867, 11.133, 15.086, 11.914);
+    cairo_line_to(cairo.get(), 6.0, 21.0);
+    cairo_stroke(cairo.get());
+
+    cairo.reset();
+    return cairoSurfaceToBitmap(surface.get());
+}
+
+ui::Bitmap loadSvgBitmap(const std::filesystem::path& path)
+{
+    GError* error = nullptr;
+    RsvgHandlePtr handle(rsvg_handle_new_from_file(path.c_str(), &error));
+    if (handle == nullptr) {
+        clearGError(error);
+        return {};
+    }
+
+    CairoSurfacePtr surface(cairo_image_surface_create(
+        CAIRO_FORMAT_ARGB32,
+        static_cast<int>(desktopIconSize),
+        static_cast<int>(desktopIconSize)
+    ));
+    CairoPtr cairo(cairo_create(surface.get()));
+    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_CLEAR);
+    cairo_paint(cairo.get());
+    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_OVER);
+
+    const RsvgRectangle viewport{
+        .x = 0.0,
+        .y = 0.0,
+        .width = static_cast<double>(desktopIconSize),
+        .height = static_cast<double>(desktopIconSize),
+    };
+    const gboolean rendered = rsvg_handle_render_document(handle.get(), cairo.get(), &viewport, &error);
+    cairo.reset();
+
+    if (rendered == FALSE) {
+        clearGError(error);
+        return {};
+    }
+
+    clearGError(error);
+    return cairoSurfaceToBitmap(surface.get());
+}
+
+ui::Bitmap loadPixbufBitmap(const std::filesystem::path& path)
+{
+    GError* error = nullptr;
+    GdkPixbufPtr pixbuf(gdk_pixbuf_new_from_file_at_scale(
+        path.c_str(),
+        static_cast<int>(desktopIconSize),
+        static_cast<int>(desktopIconSize),
+        TRUE,
+        &error
+    ));
+    if (pixbuf == nullptr) {
+        clearGError(error);
+        return {};
+    }
+
+    clearGError(error);
+    return pixbufToBitmap(pixbuf.get());
+}
+
+std::vector<float> renderSvgAlphaMask(std::string_view svg, uint32_t size)
+{
+    GError* error = nullptr;
+    RsvgHandlePtr handle(rsvg_handle_new_from_data(
+        reinterpret_cast<const guint8*>(svg.data()),
+        svg.size(),
+        &error
+    ));
+    if (handle == nullptr) {
+        clearGError(error);
+        return {};
+    }
+
+    CairoSurfacePtr surface(cairo_image_surface_create(
+        CAIRO_FORMAT_ARGB32,
+        static_cast<int>(size),
+        static_cast<int>(size)
+    ));
+    CairoPtr cairo(cairo_create(surface.get()));
+    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_CLEAR);
+    cairo_paint(cairo.get());
+    cairo_set_operator(cairo.get(), CAIRO_OPERATOR_OVER);
+
+    const RsvgRectangle viewport{
+        .x = 0.0,
+        .y = 0.0,
+        .width = static_cast<double>(size),
+        .height = static_cast<double>(size),
+    };
+    const gboolean rendered = rsvg_handle_render_document(handle.get(), cairo.get(), &viewport, &error);
+    cairo.reset();
+
+    if (rendered == FALSE) {
+        clearGError(error);
+        return {};
+    }
+
+    clearGError(error);
+    cairo_surface_flush(surface.get());
+    const int stride = cairo_image_surface_get_stride(surface.get());
+    const unsigned char* data = cairo_image_surface_get_data(surface.get());
+    std::vector<float> alphaMask(static_cast<size_t>(size) * size, 0.0f);
+    for (uint32_t y = 0; y < size; ++y) {
+        const unsigned char* row = data + static_cast<size_t>(y) * static_cast<size_t>(stride);
+        for (uint32_t x = 0; x < size; ++x) {
+            alphaMask[static_cast<size_t>(y) * size + x] =
+                static_cast<float>(row[static_cast<size_t>(x) * 4 + 3]) / 255.0f;
+        }
+    }
+
+    return alphaMask;
+}
+
+ui::Bitmap sdfBitmapFromAlphaMask(
+    std::span<const float> alphaMask,
+    uint32_t maskSize,
+    uint32_t outputSize,
+    ui::Color color
+)
+{
+    if (alphaMask.size() < static_cast<size_t>(maskSize) * maskSize || maskSize == 0 || outputSize == 0) {
+        return {};
+    }
+
+    ui::Bitmap bitmap{
+        .width = outputSize,
+        .height = outputSize,
+        .pixels = {},
+    };
+    bitmap.pixels.reserve(static_cast<size_t>(outputSize) * outputSize);
+
+    const float scale = static_cast<float>(maskSize) / static_cast<float>(outputSize);
+    const int maxSearchRadius = static_cast<int>(std::ceil(scale * 5.0f));
+    constexpr float edgeWidth = 0.85f;
+
+    const auto alphaAt = [&](int x, int y) {
+        x = std::clamp(x, 0, static_cast<int>(maskSize) - 1);
+        y = std::clamp(y, 0, static_cast<int>(maskSize) - 1);
+        return alphaMask[static_cast<size_t>(y) * maskSize + static_cast<size_t>(x)];
+    };
+
+    for (uint32_t y = 0; y < outputSize; ++y) {
+        for (uint32_t x = 0; x < outputSize; ++x) {
+            const float maskX = (static_cast<float>(x) + 0.5f) * scale - 0.5f;
+            const float maskY = (static_cast<float>(y) + 0.5f) * scale - 0.5f;
+            const int centerX = static_cast<int>(std::round(maskX));
+            const int centerY = static_cast<int>(std::round(maskY));
+            const bool inside = alphaAt(centerX, centerY) >= 0.5f;
+
+            float nearestDistanceSq = std::numeric_limits<float>::max();
+            for (int offsetY = -maxSearchRadius; offsetY <= maxSearchRadius; ++offsetY) {
+                for (int offsetX = -maxSearchRadius; offsetX <= maxSearchRadius; ++offsetX) {
+                    const int sampleX = centerX + offsetX;
+                    const int sampleY = centerY + offsetY;
+                    if (sampleX < 0 || sampleY < 0 ||
+                        sampleX >= static_cast<int>(maskSize) || sampleY >= static_cast<int>(maskSize)) {
+                        continue;
+                    }
+
+                    if ((alphaAt(sampleX, sampleY) >= 0.5f) == inside) {
+                        continue;
+                    }
+
+                    const float dx = static_cast<float>(sampleX) - maskX;
+                    const float dy = static_cast<float>(sampleY) - maskY;
+                    nearestDistanceSq = std::min(nearestDistanceSq, dx * dx + dy * dy);
+                }
+            }
+
+            float alpha = inside ? 1.0f : 0.0f;
+            if (nearestDistanceSq != std::numeric_limits<float>::max()) {
+                const float signedDistance = (inside ? 1.0f : -1.0f) * std::sqrt(nearestDistanceSq) / scale;
+                alpha = std::clamp(0.5f + signedDistance / edgeWidth, 0.0f, 1.0f);
+            }
+
+            ui::Color pixel = color;
+            pixel.a *= alpha;
+            bitmap.pixels.push_back(pixel);
+        }
+    }
+
+    return bitmap;
+}
+
+const ui::Bitmap& pinIconBitmap()
+{
+    static const ui::Bitmap bitmap = [] {
+        const uint32_t outputSize = static_cast<uint32_t>(desktopPinIconSize);
+        constexpr uint32_t sourceScale = 8;
+        const std::vector<float> alphaMask = renderSvgAlphaMask(pinIconSvg, outputSize * sourceScale);
+        return sdfBitmapFromAlphaMask(alphaMask, outputSize * sourceScale, outputSize, config().colours.pin_icon);
+    }();
+    return bitmap;
+}
+
+const ui::Bitmap& defaultDesktopIconBitmap()
+{
+    static const ui::Bitmap bitmap = [] {
+        return drawDefaultDesktopIconBitmap();
+    }();
+    return bitmap;
+}
+
+ui::Bitmap loadIconImpl(std::string_view iconName)
+{
+    static std::unordered_map<std::string, ui::Bitmap> bitmapCache;
+    const std::string cacheKey(iconName);
+    if (const auto cached = bitmapCache.find(cacheKey); cached != bitmapCache.end()) {
+        return cached->second;
+    }
+
+    const auto cacheAndReturn = [&](ui::Bitmap bitmap) {
+        const auto [cached, _] = bitmapCache.emplace(cacheKey, std::move(bitmap));
+        return cached->second;
+    };
+
+    std::vector<std::string_view> iconNames = {iconName};
+    if (iconName.starts_with("application-x-")) {
+        iconNames.push_back("application-x-executable");
+        iconNames.push_back("package-x-generic");
+    }
+
+    for (const auto name : iconNames) {
+        for (const auto& iconPath : resolveIconPaths(name)) {
+            const std::string extension = lowercase(iconPath.extension().string());
+            ui::Bitmap bitmap = extension == ".svg" ? loadSvgBitmap(iconPath) : loadPixbufBitmap(iconPath);
+            if (bitmap.pixels.empty() && extension == ".svg") {
+                bitmap = loadPixbufBitmap(iconPath);
+            } else if (bitmap.pixels.empty()) {
+                bitmap = loadSvgBitmap(iconPath);
+            }
+            if (!bitmap.pixels.empty()) {
+                return cacheAndReturn(std::move(bitmap));
+            }
+        }
+    }
+
+    return cacheAndReturn(defaultDesktopIconBitmap());
+}
+
+std::string desktopExecCommand(std::string_view exec)
+{
+    std::string command;
+    command.reserve(exec.size());
+    bool inQuote = false;
+    for (size_t i = 0; i < exec.size(); ++i) {
+        const char character = exec[i];
+        if (character == '"') {
+            inQuote = !inQuote;
+            command.push_back(character);
+            continue;
+        }
+
+        if (!inQuote && character == '%' && i + 1 < exec.size()) {
+            ++i;
+            continue;
+        }
+
+        command.push_back(character);
+    }
+
+    return trim(command);
+}
+
+std::string executableBasename(std::string_view executable)
+{
+    const size_t slash = executable.find_last_of('/');
+    if (slash != std::string_view::npos) {
+        executable.remove_prefix(slash + 1);
+    }
+    return lowercase(executable);
+}
+
+void execTerminalCommandWith(std::string_view terminal, const std::string& command)
+{
+    const std::string terminalPath(terminal);
+    const std::string terminalName = executableBasename(terminal);
+    const char* executable = terminalPath.c_str();
+
+    if (terminalName == "xdg-terminal-exec" || terminalName == "foot" || terminalName == "footclient" ||
+        terminalName == "kitty") {
+        execlp(executable, executable, "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    if (terminalName == "wezterm") {
+        execlp(executable, executable, "start", "--", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    if (terminalName == "gnome-terminal" || terminalName == "kgx" || terminalName == "mate-terminal") {
+        execlp(executable, executable, "--", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    if (terminalName == "xfce4-terminal" || terminalName == "terminator") {
+        execlp(executable, executable, "-x", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+        return;
+    }
+
+    execlp(executable, executable, "-e", "/bin/sh", "-c", command.c_str(), static_cast<char*>(nullptr));
+}
+
+void execTerminalCommandImpl(std::string_view command)
+{
+    const std::string shellCommand(command);
+    if (const char* terminal = std::getenv("TERMINAL"); terminal != nullptr && *terminal != '\0') {
+        execTerminalCommandWith(terminal, shellCommand);
+    }
+
+    constexpr std::array terminalCommands = {
+        "xdg-terminal-exec",
+        "foot",
+        "kitty",
+        "wezterm",
+        "alacritty",
+        "ghostty",
+        "gnome-terminal",
+        "kgx",
+        "konsole",
+        "xfce4-terminal",
+        "mate-terminal",
+        "lxterminal",
+        "tilix",
+        "terminator",
+        "xterm",
+        "urxvt",
+        "st",
+    };
+
+    for (const char* terminal : terminalCommands) {
+        execTerminalCommandWith(terminal, shellCommand);
+    }
+
+    std::fprintf(stderr, "bifrost: failed to find a terminal emulator for Terminal=true desktop entry\n");
+}
+
+std::optional<DesktopEntry> parseDesktopEntry(const std::filesystem::path& path)
+{
+    std::ifstream file(path);
+    if (!file) {
+        return std::nullopt;
+    }
+
+    bool inDesktopEntry = false;
+    std::string name;
+    std::string iconName;
+    std::string genericName;
+    std::string exec;
+    std::string workingDirectory;
+    std::string type;
+    bool hidden = false;
+    bool noDisplay = false;
+    bool terminal = false;
+
+    std::string line;
+    while (std::getline(file, line)) {
+        const std::string trimmed = trim(line);
+        if (trimmed.empty() || trimmed.front() == '#') {
+            continue;
+        }
+
+        if (trimmed.front() == '[' && trimmed.back() == ']') {
+            inDesktopEntry = trimmed == "[Desktop Entry]";
+            continue;
+        }
+        if (!inDesktopEntry) {
+            continue;
+        }
+
+        const size_t equals = trimmed.find('=');
+        if (equals == std::string::npos) {
+            continue;
+        }
+
+        const std::string key = trimmed.substr(0, equals);
+        const std::string value = trimmed.substr(equals + 1);
+        if (key == "Name" && name.empty()) {
+            name = value;
+        } else if (key == "Icon" && iconName.empty()) {
+            iconName = value;
+        } else if (key == "GenericName" && genericName.empty()) {
+            genericName = value;
+        } else if (key == "Exec" && exec.empty()) {
+            exec = value;
+        } else if (key == "Path" && workingDirectory.empty()) {
+            workingDirectory = value;
+        } else if (key == "Type") {
+            type = value;
+        } else if (key == "Hidden") {
+            hidden = parseBool(value);
+        } else if (key == "NoDisplay") {
+            noDisplay = parseBool(value);
+        } else if (key == "Terminal") {
+            terminal = parseBool(value);
+        }
+    }
+
+    if (name.empty() || hidden || noDisplay || (!type.empty() && type != "Application")) {
+        return std::nullopt;
+    }
+
+    std::string rawSearchText = name;
+    std::string searchText = lowercase(name);
+    if (!genericName.empty()) {
+        rawSearchText += ' ';
+        rawSearchText += genericName;
+        searchText += ' ';
+        searchText += lowercase(genericName);
+    }
+    if (!exec.empty()) {
+        rawSearchText += ' ';
+        rawSearchText += exec;
+        searchText += ' ';
+        searchText += lowercase(exec);
+    }
+
+    return DesktopEntry{
+        .name = name,
+        .iconName = iconName,
+        .execCommand = desktopExecCommand(exec),
+        .workingDirectory = workingDirectory,
+        .runsInTerminal = terminal,
+        .searchText = searchText,
+        .searchAcronym = searchAcronymImpl(rawSearchText),
+        .searchNameText = lowercase(name),
+        .searchNameAcronym = searchAcronymImpl(name),
+        .icon = {},
+    };
+}
+
+} // namespace
+
+std::string desktop::searchAcronym(std::string_view value)
+{
+    return searchAcronymImpl(value);
+}
+
+ui::Bitmap desktop::loadIcon(std::string_view iconName)
+{
+    return loadIconImpl(iconName);
+}
+
+const ui::Bitmap& desktop::pinIcon()
+{
+    return pinIconBitmap();
+}
+
+void desktop::execTerminalCommand(std::string_view command)
+{
+    execTerminalCommandImpl(command);
+}
+
+void App::loadDesktopEntries()
+{
+    desktopEntries.clear();
+    invalidateDesktopEntryOrder();
+
+    std::vector<std::filesystem::path> applicationDirs;
+    for (const auto& dataDir : xdgDataDirs()) {
+        applicationDirs.emplace_back(dataDir / "applications");
+    }
+
+    std::set<std::string> seenNames;
+    for (const auto& dir : applicationDirs) {
+        std::error_code error;
+        if (!std::filesystem::is_directory(dir, error)) {
+            continue;
+        }
+
+        for (std::filesystem::recursive_directory_iterator it(
+                 dir,
+                 std::filesystem::directory_options::skip_permission_denied,
+                 error
+             ),
+             end;
+             !error && it != end;
+             it.increment(error)) {
+            if (!it->is_regular_file(error) || it->path().extension() != ".desktop") {
+                continue;
+            }
+
+            auto entry = parseDesktopEntry(it->path());
+            if (!entry.has_value() || seenNames.contains(entry->name)) {
+                continue;
+            }
+
+            seenNames.insert(entry->name);
+            desktopEntries.push_back(std::move(*entry));
+        }
+    }
+
+    std::ranges::sort(desktopEntries, {}, &DesktopEntry::name);
+    loadPinnedDesktopEntries();
+    loadDesktopEntryRankings();
+}
+
+void App::preloadInitialVisibleAssets()
+{
+    const std::vector<DesktopEntry*> entries = visibleDesktopEntries();
+    bool needsPinIcon = false;
+    for (DesktopEntry* entry : entries) {
+        if (entry == nullptr || entry->iconLoaded) {
+            needsPinIcon = needsPinIcon || (entry != nullptr && entry->pinned);
+            continue;
+        }
+
+        entry->icon = desktop::loadIcon(entry->iconName);
+        entry->iconLoaded = true;
+        needsPinIcon = needsPinIcon || entry->pinned;
+    }
+
+    if (needsPinIcon) {
+        static_cast<void>(desktop::pinIcon());
+    }
+}
+
+void App::loadPinnedDesktopEntries()
+{
+    for (auto& entry : desktopEntries) {
+        entry.pinned = false;
+        entry.pinOrder = -1;
+    }
+
+    std::ifstream file(pinnedDesktopEntriesPath());
+    if (!file) {
+        return;
+    }
+
+    std::unordered_map<std::string, DesktopEntry*> entriesByName;
+    entriesByName.reserve(desktopEntries.size());
+    for (auto& entry : desktopEntries) {
+        entriesByName.emplace(entry.name, &entry);
+    }
+
+    int pinOrder = 0;
+    std::string name;
+    while (std::getline(file, name)) {
+        if (name.empty()) {
+            continue;
+        }
+
+        const auto entry = entriesByName.find(name);
+        if (entry != entriesByName.end() && !entry->second->pinned) {
+            entry->second->pinned = true;
+            entry->second->pinOrder = pinOrder++;
+        }
+    }
+}
+
+void App::savePinnedDesktopEntries() const
+{
+    std::error_code error;
+    std::filesystem::create_directories(stateDirectory(), error);
+    if (error) {
+        return;
+    }
+
+    std::ofstream file(pinnedDesktopEntriesPath());
+    if (!file) {
+        return;
+    }
+
+    for (const DesktopEntry* entry : orderedDesktopEntries()) {
+        if (!entry->pinned) {
+            break;
+        }
+        file << entry->name << '\n';
+    }
+}
+
+void App::loadDesktopEntryRankings()
+{
+    for (auto& entry : desktopEntries) {
+        entry.rankingScore = 0.0;
+        entry.rankingUpdatedAt = 0;
+    }
+
+    std::ifstream file(desktopEntryRankingsPath());
+    if (!file) {
+        return;
+    }
+
+    std::unordered_map<std::string, DesktopEntry*> entriesByName;
+    entriesByName.reserve(desktopEntries.size());
+    for (auto& entry : desktopEntries) {
+        entriesByName.emplace(entry.name, &entry);
+    }
+
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.empty()) {
+            continue;
+        }
+
+        const size_t firstTab = line.find('\t');
+        if (firstTab == std::string::npos) {
+            continue;
+        }
+        const size_t secondTab = line.find('\t', firstTab + 1);
+        if (secondTab == std::string::npos) {
+            continue;
+        }
+
+        double score = 0.0;
+        int64_t updatedAt = 0;
+        std::istringstream valueStream(line.substr(0, secondTab));
+        valueStream >> score >> updatedAt;
+        if (!valueStream || score <= 0.0 || updatedAt <= 0) {
+            continue;
+        }
+
+        const std::string name = line.substr(secondTab + 1);
+        if (const auto entry = entriesByName.find(name); entry != entriesByName.end()) {
+            entry->second->rankingScore = score;
+            entry->second->rankingUpdatedAt = updatedAt;
+        }
+    }
+}
+
+void App::saveDesktopEntryRankings() const
+{
+    std::error_code error;
+    std::filesystem::create_directories(stateDirectory(), error);
+    if (error) {
+        return;
+    }
+
+    std::ofstream file(desktopEntryRankingsPath());
+    if (!file) {
+        return;
+    }
+
+    const int64_t now = currentUnixTimestamp();
+    for (const DesktopEntry* entry : orderedDesktopEntries()) {
+        const double score = desktopEntryRankingScore(*entry, now);
+        if (score <= desktopEntryRankingEpsilon) {
+            continue;
+        }
+        file << score << '\t' << now << '\t' << entry->name << '\n';
+    }
+}
+
+void App::recordDesktopEntryLaunch(DesktopEntry& entry)
+{
+    const int64_t now = currentUnixTimestamp();
+    entry.rankingScore = desktopEntryRankingScore(entry, now) + 1.0;
+    entry.rankingUpdatedAt = now;
+    invalidateDesktopEntryOrder();
+    saveDesktopEntryRankings();
+}
+
+void App::ensureDesktopEntryCaches() const
+{
+    const std::string query = lowercase(textFieldValue);
+    const bool rebuildFiltered = desktopEntryOrderDirty || query != filteredDesktopEntryQuery;
+    if (desktopEntryOrderDirty) {
+        orderedDesktopEntryCache = matchingDesktopEntryPointers(
+            std::span<const DesktopEntry>{desktopEntries},
+            std::string_view{}
+        );
+        desktopEntryOrderDirty = false;
+    }
+    if (!rebuildFiltered) {
+        return;
+    }
+
+    if (query.empty()) {
+        filteredDesktopEntryCache = orderedDesktopEntryCache;
+    } else {
+        filteredDesktopEntryCache = matchingDesktopEntryPointers(
+            std::span<const DesktopEntry>{desktopEntries},
+            query
+        );
+    }
+    filteredDesktopEntryQuery = query;
+}
+
+void App::invalidateDesktopEntryOrder()
+{
+    desktopEntryOrderDirty = true;
+}
+
+size_t App::visibleDesktopEntryCount() const
+{
+    ensureDesktopEntryCaches();
+    return filteredDesktopEntryCache.size();
+}
+
+const std::vector<const DesktopEntry*>& App::filteredDesktopEntries() const
+{
+    ensureDesktopEntryCaches();
+    return filteredDesktopEntryCache;
+}
+
+std::vector<DesktopEntry*> App::visibleDesktopEntries()
+{
+    ensureDesktopEntryCaches();
+    const size_t begin = std::min(firstVisibleDesktopEntryIndex, filteredDesktopEntryCache.size());
+    const size_t count = std::min(maxVisibleDesktopEntries, filteredDesktopEntryCache.size() - begin);
+    std::vector<DesktopEntry*> entries;
+    entries.reserve(count);
+    for (size_t index = begin; index < begin + count; ++index) {
+        entries.push_back(const_cast<DesktopEntry*>(filteredDesktopEntryCache[index]));
+    }
+    return entries;
+}
+
+std::vector<DesktopEntry*> App::orderedDesktopEntries()
+{
+    ensureDesktopEntryCaches();
+    std::vector<DesktopEntry*> entries;
+    entries.reserve(orderedDesktopEntryCache.size());
+    for (const DesktopEntry* entry : orderedDesktopEntryCache) {
+        entries.push_back(const_cast<DesktopEntry*>(entry));
+    }
+    return entries;
+}
+
+const std::vector<const DesktopEntry*>& App::orderedDesktopEntries() const
+{
+    ensureDesktopEntryCaches();
+    return orderedDesktopEntryCache;
+}
+
+DesktopEntry* App::selectedDesktopEntry()
+{
+    ensureDesktopEntryCaches();
+    if (selectedDesktopEntryIndex >= filteredDesktopEntryCache.size()) {
+        return nullptr;
+    }
+
+    return const_cast<DesktopEntry*>(filteredDesktopEntryCache[selectedDesktopEntryIndex]);
+}
+
+} // namespace bifrost
