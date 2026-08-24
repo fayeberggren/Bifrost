@@ -27,8 +27,6 @@
 namespace bifrost {
 namespace {
 
-const float desktopIconSize = config().layout.desktop_icon_size;
-const float desktopPinIconSize = config().layout.pin_icon_size;
 constexpr std::string_view pinIconSvg =
     R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d3c6aa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>)";
 
@@ -333,6 +331,7 @@ void appendRoundedRectangle(cairo_t* cairo, double x, double y, double width, do
 
 ui::Bitmap drawDefaultDesktopIconBitmap()
 {
+    const float desktopIconSize = config().layout.desktop_icon_size;
     CairoSurfacePtr surface(cairo_image_surface_create(
         CAIRO_FORMAT_ARGB32,
         static_cast<int>(desktopIconSize),
@@ -376,6 +375,7 @@ ui::Bitmap drawDefaultDesktopIconBitmap()
 
 ui::Bitmap loadSvgBitmap(const std::filesystem::path& path)
 {
+    const float desktopIconSize = config().layout.desktop_icon_size;
     GError* error = nullptr;
     RsvgHandlePtr handle(rsvg_handle_new_from_file(path.c_str(), &error));
     if (handle == nullptr) {
@@ -413,6 +413,7 @@ ui::Bitmap loadSvgBitmap(const std::filesystem::path& path)
 
 ui::Bitmap loadPixbufBitmap(const std::filesystem::path& path)
 {
+    const float desktopIconSize = config().layout.desktop_icon_size;
     GError* error = nullptr;
     GdkPixbufPtr pixbuf(gdk_pixbuf_new_from_file_at_scale(
         path.c_str(),
@@ -557,7 +558,7 @@ ui::Bitmap sdfBitmapFromAlphaMask(
 const ui::Bitmap& pinIconBitmap()
 {
     static const ui::Bitmap bitmap = [] {
-        const uint32_t outputSize = static_cast<uint32_t>(desktopPinIconSize);
+        const uint32_t outputSize = static_cast<uint32_t>(config().layout.pin_icon_size);
         constexpr uint32_t sourceScale = 8;
         const std::vector<float> alphaMask = renderSvgAlphaMask(pinIconSvg, outputSize * sourceScale);
         return sdfBitmapFromAlphaMask(alphaMask, outputSize * sourceScale, outputSize, config().colours.pin_icon);

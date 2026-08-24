@@ -15,40 +15,52 @@
 namespace bifrost {
 namespace {
 
-const std::chrono::milliseconds backgroundTintFadeDuration = config().animation.background_tint_duration;
-const std::chrono::milliseconds closeFadeOutDuration = config().animation.close_duration;
-const std::chrono::milliseconds mainMenuFadeDuration = config().animation.open_fade_duration;
-const std::chrono::milliseconds mainMenuSlideDuration = config().animation.open_slide_duration;
-const std::chrono::milliseconds listPopulationDuration = config().animation.list_duration;
-const std::chrono::milliseconds listScrollDuration = config().animation.scroll_duration;
-const std::chrono::milliseconds selectionHighlightSlideDuration = config().animation.selection_duration;
-const std::chrono::milliseconds multiLaunchModeSlideDuration = config().animation.multi_launch_duration;
-const float listEdgeFadeDistance = config().layout.list_edge_fade_distance;
-const float mainMenuAnimationOffsetPixels = config().animation.open_offset_px;
-const std::chrono::milliseconds animationFrameTimeout = config().animation.frame_timeout;
+const AnimationConfig& animationSettings()
+{
+    return config().animation;
+}
 
-const ui::Color panelFill = config().colours.panel_fill;
-const ui::Color panelBorder = config().colours.panel_border;
-const ui::Color textFieldFill = config().colours.text_field_fill;
-const ui::Color transparent = ui::Color{panelFill.r, panelFill.g, panelFill.b, 0.0f};
-const ui::TextStyle textFieldPlaceholderStyle{.color = config().colours.placeholder, .size = config().text.text_field_size};
-const ui::TextStyle textFieldText{.color = config().colours.text, .size = config().text.text_field_size};
-const float panelPadding = config().layout.panel_padding;
-const float textFieldHeight = config().layout.text_field_height;
-const float textFieldHorizontalTextInset = config().layout.text_field_horizontal_inset;
-const size_t maxVisibleDesktopEntries = config().layout.max_visible_entries;
-const float listTopGap = config().layout.list_top_gap;
-const float desktopIconSize = config().layout.desktop_icon_size;
-const float desktopIconTextGap = config().layout.desktop_icon_text_gap;
-const float desktopPinIconSize = config().layout.pin_icon_size;
-const float desktopPinTextGap = config().layout.pin_icon_text_gap;
-const ui::TextStyle desktopEntryText{.color = config().colours.text, .size = config().text.entry_size};
-const ui::Color desktopEntryMatchHighlight = config().colours.match_highlight;
-const float multiLaunchMarkerSize = config().layout.multi_launch_marker_size;
-const float multiLaunchMarkerTextGap = config().layout.multi_launch_marker_text_gap;
-const float multiLaunchMarkerSlideOffset = config().layout.multi_launch_marker_slide_offset;
-const ui::Color multiLaunchMarkerBorder = config().colours.multi_launch_border;
-const ui::Color multiLaunchMarkerFill = config().colours.multi_launch_fill;
+const ColourConfig& colourSettings()
+{
+    return config().colours;
+}
+
+const LayoutConfig& layoutSettings()
+{
+    return config().layout;
+}
+
+const TextConfig& textSettings()
+{
+    return config().text;
+}
+
+size_t maxVisibleDesktopEntries()
+{
+    return config().layout.max_visible_entries;
+}
+
+ui::Color transparentPanelFill()
+{
+    ui::Color color = colourSettings().panel_fill;
+    color.a = 0.0f;
+    return color;
+}
+
+ui::TextStyle textFieldPlaceholderStyle()
+{
+    return {.color = colourSettings().placeholder, .size = textSettings().text_field_size};
+}
+
+ui::TextStyle textFieldTextStyle()
+{
+    return {.color = colourSettings().text, .size = textSettings().text_field_size};
+}
+
+ui::TextStyle desktopEntryTextStyle()
+{
+    return {.color = colourSettings().text, .size = textSettings().entry_size};
+}
 
 ui::Color colorWithOpacity(ui::Color color, float opacity)
 {
@@ -88,7 +100,7 @@ float smoothAnimationProgress(std::chrono::steady_clock::time_point start, std::
 bool animationActive(std::chrono::steady_clock::time_point start, std::chrono::milliseconds duration)
 {
     return config().animation.enabled && duration > std::chrono::milliseconds{0} &&
-           std::chrono::steady_clock::now() - start < duration + animationFrameTimeout;
+           std::chrono::steady_clock::now() - start < duration + animationSettings().frame_timeout;
 }
 
 std::vector<size_t> searchAcronymSourceIndices(std::string_view value)
@@ -143,7 +155,7 @@ void drawHighlightedText(
             if (clippedHighlightRight > clippedHighlightX) {
                 canvas.box(
                     {clippedHighlightX, highlightY, clippedHighlightRight - clippedHighlightX, highlightHeight},
-                    {.fill = desktopEntryMatchHighlight, .borderWidth = 0.0f}
+                    {.fill = colourSettings().match_highlight, .borderWidth = 0.0f}
                 );
             }
 
@@ -165,7 +177,7 @@ void drawHighlightedText(
                     if (clippedHighlightRight > clippedHighlightX) {
                         canvas.box(
                             {clippedHighlightX, highlightY, clippedHighlightRight - clippedHighlightX, highlightHeight},
-                            {.fill = desktopEntryMatchHighlight, .borderWidth = 0.0f}
+                            {.fill = colourSettings().match_highlight, .borderWidth = 0.0f}
                         );
                     }
                 }
@@ -190,12 +202,12 @@ ui::ListStyle desktopListStyle()
 
 float App::backgroundTintFadeProgress() const
 {
-    return smoothAnimationProgress(backgroundTintFadeStart, backgroundTintFadeDuration);
+    return smoothAnimationProgress(backgroundTintFadeStart, animationSettings().background_tint_duration);
 }
 
 bool App::backgroundTintFadeActive() const
 {
-    return animationActive(backgroundTintFadeStart, backgroundTintFadeDuration);
+    return animationActive(backgroundTintFadeStart, animationSettings().background_tint_duration);
 }
 
 float App::closeFadeOutProgress() const
@@ -204,7 +216,7 @@ float App::closeFadeOutProgress() const
         return 0.0f;
     }
 
-    return animationProgress(closeFadeOutStart, closeFadeOutDuration);
+    return animationProgress(closeFadeOutStart, animationSettings().close_duration);
 }
 
 float App::closeFadeOutOpacity() const
@@ -214,27 +226,27 @@ float App::closeFadeOutOpacity() const
 
 bool App::closeFadeOutActive() const
 {
-    return closing && animationActive(closeFadeOutStart, closeFadeOutDuration);
+    return closing && animationActive(closeFadeOutStart, animationSettings().close_duration);
 }
 
 float App::mainMenuFadeProgress() const
 {
-    return smoothAnimationProgress(mainMenuAnimationStart, mainMenuFadeDuration);
+    return smoothAnimationProgress(mainMenuAnimationStart, animationSettings().open_fade_duration);
 }
 
 float App::mainMenuSlideProgress() const
 {
-    return smoothAnimationProgress(mainMenuAnimationStart, mainMenuSlideDuration);
+    return smoothAnimationProgress(mainMenuAnimationStart, animationSettings().open_slide_duration);
 }
 
 float App::listPopulationProgress() const
 {
-    return smoothAnimationProgress(listAnimationStart, listPopulationDuration);
+    return smoothAnimationProgress(listAnimationStart, animationSettings().list_duration);
 }
 
 bool App::listPopulationAnimationActive() const
 {
-    return animationActive(listAnimationStart, listPopulationDuration);
+    return animationActive(listAnimationStart, animationSettings().list_duration);
 }
 
 float App::animatedVisibleListCount() const
@@ -259,14 +271,14 @@ float App::animatedPanelHeight() const
 
 float App::listScrollProgress() const
 {
-    const float progress = animationProgress(listScrollAnimationStart, listScrollDuration);
+    const float progress = animationProgress(listScrollAnimationStart, animationSettings().scroll_duration);
     const float remaining = 1.0f - progress;
     return 1.0f - remaining * remaining * remaining;
 }
 
 bool App::listScrollAnimationActive() const
 {
-    return animationActive(listScrollAnimationStart, listScrollDuration);
+    return animationActive(listScrollAnimationStart, animationSettings().scroll_duration);
 }
 
 float App::animatedListScrollOffset() const
@@ -276,12 +288,12 @@ float App::animatedListScrollOffset() const
 
 float App::selectionHighlightProgress() const
 {
-    return smoothAnimationProgress(selectionHighlightAnimationStart, selectionHighlightSlideDuration);
+    return smoothAnimationProgress(selectionHighlightAnimationStart, animationSettings().selection_duration);
 }
 
 bool App::selectionHighlightAnimationActive() const
 {
-    return animationActive(selectionHighlightAnimationStart, selectionHighlightSlideDuration);
+    return animationActive(selectionHighlightAnimationStart, animationSettings().selection_duration);
 }
 
 float App::animatedSelectionHighlightY() const
@@ -298,7 +310,7 @@ float App::multiLaunchModeProgress() const
         return targetProgress;
     }
 
-    const float rawProgress = animationProgress(multiLaunchModeAnimationStart, multiLaunchModeSlideDuration);
+    const float rawProgress = animationProgress(multiLaunchModeAnimationStart, animationSettings().multi_launch_duration);
     const float easedProgress = rawProgress * rawProgress * (3.0f - 2.0f * rawProgress);
     return multiLaunchModeAnimationStartProgress +
            (targetProgress - multiLaunchModeAnimationStartProgress) * easedProgress;
@@ -306,12 +318,12 @@ float App::multiLaunchModeProgress() const
 
 bool App::multiLaunchModeAnimationActive() const
 {
-    return animationActive(multiLaunchModeAnimationStart, multiLaunchModeSlideDuration);
+    return animationActive(multiLaunchModeAnimationStart, animationSettings().multi_launch_duration);
 }
 
 bool App::mainMenuAnimationActive() const
 {
-    return animationActive(mainMenuAnimationStart, mainMenuSlideDuration);
+    return animationActive(mainMenuAnimationStart, animationSettings().open_slide_duration);
 }
 
 bool App::uiAnimationActive() const
@@ -331,16 +343,16 @@ ui::Rect App::textFieldRect() const
     const ui::Rect panel = panelRect(visibleDesktopEntryCount());
 
     return {
-        panel.x + panelPadding,
-        panel.y + panelPadding,
-        panel.width - panelPadding * 2.0f,
-        textFieldHeight,
+        panel.x + layoutSettings().panel_padding,
+        panel.y + layoutSettings().panel_padding,
+        panel.width - layoutSettings().panel_padding * 2.0f,
+        layoutSettings().text_field_height,
     };
 }
 
 ui::Rect App::desktopListRect() const
 {
-    const size_t visibleCount = std::min(visibleDesktopEntryCount(), maxVisibleDesktopEntries);
+    const size_t visibleCount = std::min(visibleDesktopEntryCount(), maxVisibleDesktopEntries());
     if (visibleCount == 0) {
         return {};
     }
@@ -353,9 +365,9 @@ ui::Rect App::desktopListRect() const
         static_cast<float>(visibleCount) * listStyle.itemHeight +
         static_cast<float>(visibleCount - 1) * listStyle.itemGap;
     return {
-        panel.x + panelPadding,
-        field.y + field.height + listTopGap,
-        panel.width - panelPadding * 2.0f,
+        panel.x + layoutSettings().panel_padding,
+        field.y + field.height + layoutSettings().list_top_gap,
+        panel.width - layoutSettings().panel_padding * 2.0f,
         listHeight,
     };
 }
@@ -381,7 +393,8 @@ std::optional<size_t> App::desktopEntryIndexAtPointer() const
     }
 
     const auto row = static_cast<size_t>(localY / rowStride);
-    if (row >= maxVisibleDesktopEntries || row >= count || localY - static_cast<float>(row) * rowStride > listStyle.itemHeight) {
+    if (row >= maxVisibleDesktopEntries() || row >= count ||
+        localY - static_cast<float>(row) * rowStride > listStyle.itemHeight) {
         return std::nullopt;
     }
 
@@ -395,14 +408,14 @@ std::optional<size_t> App::desktopEntryIndexAtPointer() const
 ui::Rect App::panelRect(size_t visibleResultCount) const
 {
     const ui::ListStyle listStyle = desktopListStyle();
-    const size_t cappedResultCount = std::min(visibleResultCount, maxVisibleDesktopEntries);
+    const size_t cappedResultCount = std::min(visibleResultCount, maxVisibleDesktopEntries());
     const float listHeight = cappedResultCount == 0
         ? 0.0f
         : listStyle.padding * 2.0f +
               static_cast<float>(cappedResultCount) * listStyle.itemHeight +
               static_cast<float>(cappedResultCount - 1) * listStyle.itemGap;
     const float panelHeight =
-        panelPadding * 2.0f + textFieldHeight + (cappedResultCount == 0 ? 0.0f : listTopGap + listHeight);
+        layoutSettings().panel_padding * 2.0f + layoutSettings().text_field_height + (cappedResultCount == 0 ? 0.0f : layoutSettings().list_top_gap + listHeight);
     const float panelWidth = static_cast<float>(swapchainExtent.width) * config().layout.panel_width_fraction;
 
     return {
@@ -416,17 +429,17 @@ ui::Rect App::panelRect(size_t visibleResultCount) const
 size_t App::textIndexAtPointer(float x) const
 {
     const ui::Rect field = textFieldRect();
-    const float visibleTextWidth = field.width - textFieldHorizontalTextInset * 2.0f;
+    const float visibleTextWidth = field.width - layoutSettings().text_field_horizontal_inset * 2.0f;
     const float scrollOffset = ui::textFieldScrollOffset(
         textFieldValue,
-        textFieldText,
+        textFieldTextStyle(),
         textCursorIndex,
         visibleTextWidth
     );
     return ui::textIndexAtOffset(
         textFieldValue,
-        std::max(x - field.x - textFieldHorizontalTextInset + scrollOffset, 0.0f),
-        textFieldText
+        std::max(x - field.x - layoutSettings().text_field_horizontal_inset + scrollOffset, 0.0f),
+        textFieldTextStyle()
     );
 }
 
@@ -440,10 +453,10 @@ void App::rebuildUi()
     const std::string& query = filteredDesktopEntryQuery;
     const ui::ListStyle listStyle = desktopListStyle();
     const auto listEntryVisibilityAtPanelHeight = [&](size_t row, float panelHeight) {
-        const float entryBottom = panelPadding + textFieldHeight + listTopGap + listStyle.padding +
+        const float entryBottom = layoutSettings().panel_padding + layoutSettings().text_field_height + layoutSettings().list_top_gap + listStyle.padding +
                                   static_cast<float>(row) * (listStyle.itemHeight + listStyle.itemGap) +
                                   listStyle.itemHeight;
-        const float fadeDistance = std::max(panelPadding + listStyle.padding, 1.0f);
+        const float fadeDistance = std::max(layoutSettings().panel_padding + listStyle.padding, 1.0f);
         const float progress = std::clamp((panelHeight - entryBottom) / fadeDistance, 0.0f, 1.0f);
         return progress * progress * (3.0f - 2.0f * progress);
     };
@@ -467,7 +480,7 @@ void App::rebuildUi()
         if (hasPanelAnimationTarget) {
             const size_t visualRowCount = std::min(
                 std::max(lastAnimatedVisibleEntries.size(), listAnimationPreviousVisibleEntries.size()),
-                maxVisibleDesktopEntries
+                maxVisibleDesktopEntries()
             );
             currentVisualEntries.reserve(visualRowCount);
             for (size_t row = 0; row < visualRowCount; ++row) {
@@ -487,7 +500,7 @@ void App::rebuildUi()
 
         listAnimationStart = std::chrono::steady_clock::now();
         listAnimationStartVisibleCount = currentVisibleCount;
-        listAnimationTargetVisibleCount = std::min(visibleEntries.size(), maxVisibleDesktopEntries);
+        listAnimationTargetVisibleCount = std::min(visibleEntries.size(), maxVisibleDesktopEntries());
         listAnimationStartPanelY = currentPanelY;
         listAnimationTargetPanelY = panel.y;
         listAnimationStartPanelHeight = currentPanelHeight;
@@ -502,22 +515,22 @@ void App::rebuildUi()
         renderedPanel.height = animatedPanelHeight();
     }
 
-    canvas.box(renderedPanel, {.fill = panelFill, .border = panelBorder, .borderWidth = 1.0f});
+    canvas.box(renderedPanel, {.fill = colourSettings().panel_fill, .border = colourSettings().panel_border, .borderWidth = 1.0f});
 
     const ui::Rect textField{
-        renderedPanel.x + panelPadding,
-        renderedPanel.y + panelPadding,
-        renderedPanel.width - panelPadding * 2.0f,
-        textFieldHeight,
+        renderedPanel.x + layoutSettings().panel_padding,
+        renderedPanel.y + layoutSettings().panel_padding,
+        renderedPanel.width - layoutSettings().panel_padding * 2.0f,
+        layoutSettings().text_field_height,
     };
     canvas.textField(
         textField,
         textFieldValue,
         true,
         {
-            .box = {.fill = textFieldFill, .borderWidth = 0.0f},
-            .placeholder = textFieldPlaceholderStyle,
-            .text = textFieldText,
+            .box = {.fill = colourSettings().text_field_fill, .borderWidth = 0.0f},
+            .placeholder = textFieldPlaceholderStyle(),
+            .text = textFieldTextStyle(),
             .selection = config().colours.text_selection,
             .cursor = config().colours.cursor,
         },
@@ -533,9 +546,9 @@ void App::rebuildUi()
     };
     std::vector<VertexOpacityRange> listEntryOpacityRanges;
 
-    const float listX = renderedPanel.x + panelPadding;
-    const float listY = textField.y + textField.height + listTopGap;
-    const float listWidth = renderedPanel.width - panelPadding * 2.0f;
+    const float listX = renderedPanel.x + layoutSettings().panel_padding;
+    const float listY = textField.y + textField.height + layoutSettings().list_top_gap;
+    const float listWidth = renderedPanel.width - layoutSettings().panel_padding * 2.0f;
     const bool listAnimating = listPopulationAnimationActive();
     const float rowStride = listStyle.itemHeight + listStyle.itemGap;
     const float multiLaunchProgress = multiLaunchModeProgress();
@@ -544,7 +557,7 @@ void App::rebuildUi()
         const auto previousFirst = static_cast<int64_t>(lastAnimatedFirstVisibleDesktopEntryIndex);
         const auto nextFirst = static_cast<int64_t>(firstVisibleDesktopEntryIndex);
         const float requestedOffset = currentOffset + static_cast<float>(nextFirst - previousFirst) * rowStride;
-        const float maxScrollAnimationOffset = rowStride * static_cast<float>(maxVisibleDesktopEntries);
+        const float maxScrollAnimationOffset = rowStride * static_cast<float>(maxVisibleDesktopEntries());
         listScrollAnimationStartOffset = std::clamp(
             requestedOffset,
             -maxScrollAnimationOffset,
@@ -567,15 +580,15 @@ void App::rebuildUi()
     };
     const auto listEdgeOpacity = [&](float y) {
         const float listTop = listY + listStyle.padding;
-        const float listBottom = renderedPanel.y + renderedPanel.height - panelPadding - listStyle.padding;
-        const float edgeFadeDistance = std::max(listEdgeFadeDistance, 1.0f);
+        const float listBottom = renderedPanel.y + renderedPanel.height - layoutSettings().panel_padding - listStyle.padding;
+        const float edgeFadeDistance = std::max(layoutSettings().list_edge_fade_distance, 1.0f);
         const float topOpacity = smoothStep((y + listStyle.itemHeight - listTop) / edgeFadeDistance);
         const float bottomOpacity = smoothStep((listBottom - y) / edgeFadeDistance);
         return std::min(topOpacity, bottomOpacity);
     };
 
     const float listTop = listY + listStyle.padding;
-    const float listBottom = renderedPanel.y + renderedPanel.height - panelPadding - listStyle.padding;
+    const float listBottom = renderedPanel.y + renderedPanel.height - layoutSettings().panel_padding - listStyle.padding;
     canvas.pushClip({
         listX + listStyle.padding,
         listTop,
@@ -584,7 +597,7 @@ void App::rebuildUi()
     });
 
     const bool hasSelectedRow = selectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex &&
-                                selectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries &&
+                                selectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries() &&
                                 selectedDesktopEntryIndex < visibleDesktopEntryCount();
     const size_t selectedRow = hasSelectedRow ? selectedDesktopEntryIndex - firstVisibleDesktopEntryIndex : 0;
     if (hasSelectedRow) {
@@ -595,7 +608,7 @@ void App::rebuildUi()
                 if (selectionHighlightAnimationActive()) {
                     startY = animatedSelectionHighlightY();
                 } else if (lastAnimatedSelectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex &&
-                           lastAnimatedSelectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries) {
+                       lastAnimatedSelectedDesktopEntryIndex < firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries()) {
                     startY = finalRowY(lastAnimatedSelectedDesktopEntryIndex - firstVisibleDesktopEntryIndex);
                 }
             }
@@ -609,7 +622,7 @@ void App::rebuildUi()
         }
 
         const float highlightTop = listY + listStyle.padding;
-        const float highlightBottom = renderedPanel.y + renderedPanel.height - panelPadding - listStyle.itemHeight;
+        const float highlightBottom = renderedPanel.y + renderedPanel.height - layoutSettings().panel_padding - listStyle.itemHeight;
         const float rawHighlightY = listScrollAnimationActive()
             ? targetY
             : (selectionHighlightAnimationActive() ? animatedSelectionHighlightY() : targetY);
@@ -647,37 +660,37 @@ void App::rebuildUi()
         const float rowInset = config().layout.row_horizontal_inset;
         float contentX = itemRect.x + rowInset;
         if (multiLaunchProgress > 0.0f) {
-            const float markerY = itemRect.y + (itemRect.height - multiLaunchMarkerSize) * 0.5f;
-            const float markerX = contentX - multiLaunchMarkerSlideOffset * (1.0f - multiLaunchProgress);
-            const ui::Rect markerRect{markerX, markerY, multiLaunchMarkerSize, multiLaunchMarkerSize};
+            const float markerY = itemRect.y + (itemRect.height - layoutSettings().multi_launch_marker_size) * 0.5f;
+            const float markerX = contentX - layoutSettings().multi_launch_marker_slide_offset * (1.0f - multiLaunchProgress);
+            const ui::Rect markerRect{markerX, markerY, layoutSettings().multi_launch_marker_size, layoutSettings().multi_launch_marker_size};
             canvas.box(
                 markerRect,
                 {
-                    .fill = transparent,
-                    .border = colorWithOpacity(multiLaunchMarkerBorder, multiLaunchProgress),
+                    .fill = transparentPanelFill(),
+                    .border = colorWithOpacity(colourSettings().multi_launch_border, multiLaunchProgress),
                     .borderWidth = 1.0f,
                 }
             );
             if (isMultiLaunchEntrySelected(&entry)) {
                 canvas.box(
                     {markerRect.x + 4.0f, markerRect.y + 4.0f, markerRect.width - 8.0f, markerRect.height - 8.0f},
-                    {.fill = colorWithOpacity(multiLaunchMarkerFill, multiLaunchProgress), .borderWidth = 0.0f}
+                    {.fill = colorWithOpacity(colourSettings().multi_launch_fill, multiLaunchProgress), .borderWidth = 0.0f}
                 );
             }
-            contentX += (multiLaunchMarkerSize + multiLaunchMarkerTextGap) * multiLaunchProgress;
+            contentX += (layoutSettings().multi_launch_marker_size + layoutSettings().multi_launch_marker_text_gap) * multiLaunchProgress;
         }
 
-        const float iconY = itemRect.y + (itemRect.height - desktopIconSize) * 0.5f;
-        const ui::Rect iconRect{contentX, iconY, desktopIconSize, desktopIconSize};
+        const float iconY = itemRect.y + (itemRect.height - layoutSettings().desktop_icon_size) * 0.5f;
+        const ui::Rect iconRect{contentX, iconY, layoutSettings().desktop_icon_size, layoutSettings().desktop_icon_size};
         if (!entry.icon.pixels.empty()) {
             canvas.bitmap(iconRect, entry.icon);
         }
 
-        const float textX = iconRect.x + iconRect.width + desktopIconTextGap;
-        const float pinIconX = itemRect.x + itemRect.width - rowInset - desktopPinIconSize;
+        const float textX = iconRect.x + iconRect.width + layoutSettings().desktop_icon_text_gap;
+        const float pinIconX = itemRect.x + itemRect.width - rowInset - layoutSettings().pin_icon_size;
         const float textWidth = std::max(
             entry.pinned
-                ? itemRect.x + itemRect.width - textX - desktopPinIconSize - desktopPinTextGap - rowInset
+                ? itemRect.x + itemRect.width - textX - layoutSettings().pin_icon_size - layoutSettings().pin_icon_text_gap - rowInset
                 : itemRect.x + itemRect.width - textX - rowInset,
             0.0f
         );
@@ -692,11 +705,11 @@ void App::rebuildUi()
             entry.name,
             entry.searchNameText,
             query,
-            desktopEntryText
+            desktopEntryTextStyle()
         );
         if (entry.pinned) {
-            const float pinIconY = itemRect.y + (itemRect.height - desktopPinIconSize) * 0.5f;
-            canvas.bitmap({pinIconX, pinIconY, desktopPinIconSize, desktopPinIconSize}, desktop::pinIcon());
+            const float pinIconY = itemRect.y + (itemRect.height - layoutSettings().pin_icon_size) * 0.5f;
+            canvas.bitmap({pinIconX, pinIconY, layoutSettings().pin_icon_size, layoutSettings().pin_icon_size}, desktop::pinIcon());
         }
 
         const size_t entryVertexEnd = canvas.vertexCount();
@@ -716,9 +729,9 @@ void App::rebuildUi()
     const size_t transitionRowCount = listAnimating
         ? std::min(
               std::max(visibleEntries.size(), listAnimationPreviousVisibleEntries.size()),
-              maxVisibleDesktopEntries
+              maxVisibleDesktopEntries()
           )
-        : std::min(visibleEntries.size(), maxVisibleDesktopEntries);
+        : std::min(visibleEntries.size(), maxVisibleDesktopEntries());
 
     if (listScrollAnimationActive()) {
         const std::vector<const DesktopEntry*>& filteredEntries = filteredDesktopEntries();
@@ -729,7 +742,7 @@ void App::rebuildUi()
             : 0;
         const size_t lastBufferedIndex = std::min(
             filteredEntries.size(),
-            firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries + scrollBufferRows
+            firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries() + scrollBufferRows
         );
         for (size_t entryIndex = firstBufferedIndex; entryIndex < lastBufferedIndex; ++entryIndex) {
             const auto relativeRow = static_cast<int64_t>(entryIndex) -
@@ -802,7 +815,7 @@ void App::rebuildUi()
     const float slideProgress = mainMenuSlideProgress();
     if (fadeProgress < 1.0f || slideProgress < 1.0f) {
         const float opacity = fadeProgress;
-        const float yOffset = (1.0f - slideProgress) * mainMenuAnimationOffsetPixels * 2.0f /
+        const float yOffset = (1.0f - slideProgress) * animationSettings().open_offset_px * 2.0f /
                               std::max(static_cast<float>(swapchainExtent.height), 1.0f);
         for (ui::Vertex& vertex : uiVertices) {
             vertex.position.y += yOffset;

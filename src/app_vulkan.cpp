@@ -23,13 +23,6 @@ constexpr std::array deviceExtensions = {
     VK_KHR_SWAPCHAIN_EXTENSION_NAME,
 };
 
-const std::array<float, 4> backgroundTint = {
-    config().colours.background_tint[0],
-    config().colours.background_tint[1],
-    config().colours.background_tint[2],
-    config().window.background_tint,
-};
-
 class ShaderModuleHandle {
 public:
     ShaderModuleHandle(VkDevice device, VkShaderModule module)
@@ -512,6 +505,7 @@ void App::createSyncObjects()
 
 void App::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex, size_t frameIndex)
 {
+    const auto& backgroundTint = config().colours.background_tint;
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 
@@ -521,7 +515,7 @@ void App::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex
 
     const float fadeProgress = (closing ? closeFadeOutStartBackgroundOpacity : backgroundTintFadeProgress()) *
                                closeFadeOutOpacity();
-    const float clearAlpha = backgroundTint[3] * fadeProgress;
+    const float clearAlpha = config().window.background_tint * fadeProgress;
     const bool premultipliedSwapchain =
         swapchainCompositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR ||
         swapchainCompositeAlpha == VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;

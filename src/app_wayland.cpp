@@ -18,8 +18,6 @@
 namespace bifrost {
 namespace {
 
-const std::chrono::milliseconds animationFrameTimeout = config().animation.frame_timeout;
-
 struct WlRegionDeleter {
     void operator()(wl_region* region) const
     {
@@ -525,7 +523,7 @@ void App::mainLoop()
         }
         const bool framePending = uiDirty || animationActive;
         const int timeoutMilliseconds = frameReady && framePending
-            ? static_cast<int>(animationFrameTimeout.count())
+            ? static_cast<int>(config().animation.frame_timeout.count())
             : -1;
         dispatchWaylandEvents(timeoutMilliseconds);
     }

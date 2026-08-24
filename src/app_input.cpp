@@ -18,8 +18,6 @@
 namespace bifrost {
 namespace {
 
-const size_t maxVisibleDesktopEntries = config().layout.max_visible_entries;
-
 bool isUtf8ContinuationByte(unsigned char value)
 {
     return (value & 0xc0u) == 0x80u;
@@ -339,10 +337,10 @@ bool App::handleKey(uint32_t key, bool allowSingleShotShortcuts)
         }
         return true;
     case XKB_KEY_Page_Up:
-        moveDesktopSelection(-static_cast<int>(maxVisibleDesktopEntries));
+        moveDesktopSelection(-static_cast<int>(config().layout.max_visible_entries));
         return true;
     case XKB_KEY_Page_Down:
-        moveDesktopSelection(static_cast<int>(maxVisibleDesktopEntries));
+        moveDesktopSelection(static_cast<int>(config().layout.max_visible_entries));
         return true;
     case XKB_KEY_Return:
     case XKB_KEY_KP_Enter:

@@ -13,11 +13,6 @@
 #include <unistd.h>
 
 namespace bifrost {
-namespace {
-
-const size_t maxVisibleDesktopEntries = config().layout.max_visible_entries;
-
-} // namespace
 
 void App::run()
 {
@@ -48,6 +43,7 @@ void App::resetDesktopNavigation()
 void App::clampDesktopNavigation()
 {
     const size_t count = visibleDesktopEntryCount();
+    const size_t pageSize = config().layout.max_visible_entries;
     if (count == 0) {
         selectedDesktopEntryIndex = 0;
         firstVisibleDesktopEntryIndex = 0;
@@ -57,11 +53,11 @@ void App::clampDesktopNavigation()
     selectedDesktopEntryIndex = std::min(selectedDesktopEntryIndex, count - 1);
     if (selectedDesktopEntryIndex < firstVisibleDesktopEntryIndex) {
         firstVisibleDesktopEntryIndex = selectedDesktopEntryIndex;
-    } else if (selectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex + maxVisibleDesktopEntries) {
-        firstVisibleDesktopEntryIndex = selectedDesktopEntryIndex - maxVisibleDesktopEntries + 1;
+    } else if (selectedDesktopEntryIndex >= firstVisibleDesktopEntryIndex + pageSize) {
+        firstVisibleDesktopEntryIndex = selectedDesktopEntryIndex - pageSize + 1;
     }
 
-    const size_t maxFirstVisible = count > maxVisibleDesktopEntries ? count - maxVisibleDesktopEntries : 0;
+    const size_t maxFirstVisible = count > pageSize ? count - pageSize : 0;
     firstVisibleDesktopEntryIndex = std::min(firstVisibleDesktopEntryIndex, maxFirstVisible);
 }
 

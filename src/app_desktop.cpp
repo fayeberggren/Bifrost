@@ -17,7 +17,6 @@
 namespace bifrost {
 namespace {
 
-const size_t maxVisibleDesktopEntries = config().layout.max_visible_entries;
 constexpr double desktopEntryRankingHalfLifeSeconds = 14.0 * 24.0 * 60.0 * 60.0;
 constexpr double desktopEntryRankingEpsilon = 0.0001;
 
@@ -350,7 +349,10 @@ std::vector<DesktopEntry*> App::visibleDesktopEntries()
 {
     ensureDesktopEntryCaches();
     const size_t begin = std::min(firstVisibleDesktopEntryIndex, filteredDesktopEntryCache.size());
-    const size_t count = std::min(maxVisibleDesktopEntries, filteredDesktopEntryCache.size() - begin);
+    const size_t count = std::min(
+        static_cast<size_t>(config().layout.max_visible_entries),
+        filteredDesktopEntryCache.size() - begin
+    );
     std::vector<DesktopEntry*> entries;
     entries.reserve(count);
     for (size_t index = begin; index < begin + count; ++index) {
