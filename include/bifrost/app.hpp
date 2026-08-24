@@ -160,7 +160,7 @@ private:
     bool uiDirty = true;
 
     std::vector<VkSemaphore> imageAvailableSemaphores;
-    std::vector<VkSemaphore> renderFinishedSemaphores;
+    std::vector<VkSemaphore> presentReadySemaphores;
     std::vector<VkFence> inFlightFences;
     std::vector<VkFence> imagesInFlight;
     uint32_t currentFrame = 0;
@@ -248,6 +248,8 @@ private:
     void createUiVertexBuffer();
     void createCommandBuffers();
     void createSyncObjects();
+    void createPresentReadySemaphores();
+    void destroyPresentReadySemaphores();
     void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex, size_t frameIndex);
     bool drawFrame();
     void recreateSwapchain();

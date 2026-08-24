@@ -505,7 +505,6 @@ void App::createCommandBuffers()
 void App::createSyncObjects()
 {
     imageAvailableSemaphores.resize(maxFramesInFlight);
-    renderFinishedSemaphores.resize(maxFramesInFlight);
     inFlightFences.resize(maxFramesInFlight);
 
     VkSemaphoreCreateInfo semaphoreInfo{};
@@ -517,11 +516,33 @@ void App::createSyncObjects()
 
     for (size_t i = 0; i < maxFramesInFlight; ++i) {
         if (vkCreateSemaphore(device, &semaphoreInfo, nullptr, &imageAvailableSemaphores[i]) != VK_SUCCESS ||
-            vkCreateSemaphore(device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]) != VK_SUCCESS ||
             vkCreateFence(device, &fenceInfo, nullptr, &inFlightFences[i]) != VK_SUCCESS) {
             throw std::runtime_error("failed to create synchronization objects");
         }
     }
+    createPresentReadySemaphores();
+}
+
+void App::createPresentReadySemaphores()
+{
+    presentReadySemaphores.resize(swapchainImages.size());
+    VkSemaphoreCreateInfo createInfo{};
+    createInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    for (VkSemaphore& semaphore : presentReadySemaphores) {
+        if (vkCreateSemaphore(device, &createInfo, nullptr, &semaphore) != VK_SUCCESS) {
+            throw std::runtime_error("failed to create presentation semaphores");
+        }
+    }
+}
+
+void App::destroyPresentReadySemaphores()
+{
+    for (VkSemaphore semaphore : presentReadySemaphores) {
+        if (semaphore != VK_NULL_HANDLE) {
+            vkDestroySemaphore(device, semaphore, nullptr);
+        }
+    }
+    presentReadySemaphores.clear();
 }
 
 void App::recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex, size_t frameIndex)
@@ -591,10 +612,13 @@ bool App::drawFrame()
         return false;
     }
 
-    const VkResult fenceResult = vkWaitForFences(device, 1, &inFlightFences[currentFrame], VK_TRUE, 0);
-    if (fenceResult == VK_TIMEOUT) {
-        return false;
-    }
+    const VkResult fenceResult = vkWaitForFences(
+        device,
+        1,
+        &inFlightFences[currentFrame],
+        VK_TRUE,
+        std::numeric_limits<uint64_t>::max()
+    );
     if (fenceResult != VK_SUCCESS) {
         throw std::runtime_error("failed to wait for frame fence");
     }
@@ -603,15 +627,12 @@ bool App::drawFrame()
     VkResult result = vkAcquireNextImageKHR(
         device,
         swapchain,
-        0,
+        std::numeric_limits<uint64_t>::max(),
         imageAvailableSemaphores[currentFrame],
         VK_NULL_HANDLE,
         &imageIndex
     );
 
-    if (result == VK_NOT_READY || result == VK_TIMEOUT) {
-        return false;
-    }
     if (result == VK_ERROR_OUT_OF_DATE_KHR) {
         recreateSwapchain();
         return false;
@@ -621,10 +642,13 @@ bool App::drawFrame()
     }
 
     if (imagesInFlight[imageIndex] != VK_NULL_HANDLE) {
-        const VkResult imageFenceResult = vkWaitForFences(device, 1, &imagesInFlight[imageIndex], VK_TRUE, 0);
-        if (imageFenceResult == VK_TIMEOUT) {
-            return false;
-        }
+        const VkResult imageFenceResult = vkWaitForFences(
+            device,
+            1,
+            &imagesInFlight[imageIndex],
+            VK_TRUE,
+            std::numeric_limits<uint64_t>::max()
+        );
         if (imageFenceResult != VK_SUCCESS) {
             throw std::runtime_error("failed to wait for swapchain image fence");
         }
@@ -644,7 +668,7 @@ bool App::drawFrame()
 
     VkSemaphore waitSemaphores[] = {imageAvailableSemaphores[currentFrame]};
     VkPipelineStageFlags waitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
-    VkSemaphore signalSemaphores[] = {renderFinishedSemaphores[currentFrame]};
+    VkSemaphore signalSemaphores[] = {presentReadySemaphores[imageIndex]};
 
     VkSubmitInfo submitInfo{};
     submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -697,9 +721,11 @@ void App::recreateSwapchain()
 
     vkDeviceWaitIdle(device);
 
+    destroyPresentReadySemaphores();
     cleanupSwapchain();
 
     createSwapchain();
+    createPresentReadySemaphores();
     createImageViews();
     createRenderPass();
     createGraphicsPipeline();

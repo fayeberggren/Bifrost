@@ -541,12 +541,7 @@ void App::cleanup()
             textureAtlasDescriptorSetLayout = VK_NULL_HANDLE;
         }
 
-        for (VkSemaphore semaphore : renderFinishedSemaphores) {
-            if (semaphore != VK_NULL_HANDLE) {
-                vkDestroySemaphore(device, semaphore, nullptr);
-            }
-        }
-        renderFinishedSemaphores.clear();
+        destroyPresentReadySemaphores();
 
         for (VkSemaphore semaphore : imageAvailableSemaphores) {
             if (semaphore != VK_NULL_HANDLE) {
