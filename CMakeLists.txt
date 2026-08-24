@@ -88,5 +88,4 @@ add_dependencies(bifrost bifrost_embedded_shaders)
 target_sources(bifrost PRIVATE "${EMBEDDED_SHADER_HEADER}")
 
 install(TARGETS bifrost RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(FILES LICENSE config.example.toml DESTINATION "${CMAKE_INSTALL_DOCDIR}")
-install(DIRECTORY docs/ DESTINATION "${CMAKE_INSTALL_DOCDIR}")
+install(FILES LICENSE config.example.toml docs/configuration.md DESTINATION "${CMAKE_INSTALL_DOCDIR}")

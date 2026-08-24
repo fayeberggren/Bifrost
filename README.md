@@ -1,29 +1,16 @@
 # Bifröst
 
-Bifröst is a small Wayland application launcher. It opens as a layer-shell overlay, searches installed `.desktop` applications, renders with Vulkan, and keeps pinned and frequently launched apps near the top.
-
-## Features
-
-- Wayland-native overlay using `wlr-layer-shell`
-- Vulkan-rendered UI with animated open, close, selection, list, and scroll transitions
-- Desktop entry discovery from the XDG application directories
-- Application icon loading for PNG, SVG, XPM, and absolute icon paths
-- Fuzzy-ish search across application names, generic names, executable text, and acronyms
-- Pinning with persisted pin order
-- Launch ranking with decaying scores, so recently used apps rise naturally
-- Multi-launch mode for selecting and launching several apps at once
-- Clipboard support through `wl-copy` and `wl-paste`
-- TOML-style configuration for colors, layout, text, animation, and tinting
+Bifröst is a Wayland application launcher. It opens as a layer-shell overlay, searches installed desktop applications, and renders its interface with Vulkan. Pinned applications appear first. Launch history ranks the remaining applications with a score that decays over time.
 
 ## Requirements
 
-Bifröst is built with CMake and C++23. Runtime support expects a Wayland compositor that exposes `zwlr_layer_shell_v1` and Vulkan presentation support.
+Bifröst requires a Wayland compositor that supports `zwlr_layer_shell_v1` and a Vulkan implementation that can present to Wayland.
 
-Build dependencies:
+The build requires:
 
 - CMake 3.20 or newer
-- C++23 compiler
-- Vulkan loader and headers
+- A C++23 compiler
+- Vulkan headers and loader
 - `glslangValidator`
 - `pkg-config`
 - `wayland-client`
@@ -33,114 +20,72 @@ Build dependencies:
 - `gdk-pixbuf-2.0`
 - `librsvg-2.0`
 
-Optional runtime dependency:
+Install `wl-clipboard` to use `Ctrl+C`, `Ctrl+X`, and `Ctrl+V`.
 
-- `wl-clipboard` for `Ctrl+C`, `Ctrl+X`, and `Ctrl+V`
+## Build and install
 
-## Build
+Configure and build a release executable:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-Run the launcher:
+Run it from the build directory:
 
 ```sh
 ./build/bifrost
 ```
 
-The executable uses a single-instance lock. If another `bifrost` process is already running, a second invocation exits successfully without opening another overlay.
-
-## Install
-
-For a user-local install:
+Install it under `$HOME/.local`:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
 cmake --install build --prefix "$HOME/.local"
 ```
 
-This installs the binary to `$HOME/.local/bin/bifrost` and project files under `$HOME/.local/share/doc/bifrost`. Make sure `$HOME/.local/bin` is in your `PATH`, then bind your compositor shortcut to `bifrost`.
+The executable is installed as `$HOME/.local/bin/bifrost`. Bind your compositor shortcut to that path. A second invocation exits successfully while another `bifrost` process holds the single-instance lock.
 
-For a system install, use a system prefix:
+## Configure
 
-```sh
-cmake --install build --prefix /usr/local
-```
-
-## Configuration
-
-Copy the example config to your XDG config directory:
+Copy the example configuration:
 
 ```sh
 mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost"
 cp config.example.toml "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost/config.toml"
 ```
 
-`bifrost` reads configuration from:
+Bifröst uses built-in defaults when the selected configuration file does not exist. The [configuration reference](docs/configuration.md) lists the path selection rules and every supported key.
 
-- `$XDG_CONFIG_HOME/bifrost/config.toml`
-- `$HOME/.config/bifrost/config.toml`
-- `bifrost.toml` when no home config path can be resolved
+## Use
 
-See [Configuration](docs/configuration.md) for every supported key.
+Type to filter applications by name, generic name, executable text, or acronym. Empty searches order applications by pin position, launch score, and name.
 
-## Usage
+| Shortcut | Action |
+| --- | --- |
+| `Up`, `Down` | Move the selected application. |
+| `Page Up`, `Page Down` | Move by one page. |
+| `Enter` | Launch the selected application. |
+| `Escape` | Close Bifröst. |
+| `Ctrl+P` | Pin or unpin the selected application. |
+| `Shift+Up`, `Shift+Down` | Move a pinned application. |
+| `Ctrl+O` | Enter or leave multi-launch mode. |
+| `Enter` in multi-launch mode | Select or clear one application. |
+| `Ctrl+Enter` in multi-launch mode | Launch the selected applications. |
+| `Left`, `Right`, `Home`, `End` | Move the query cursor. Hold `Shift` to extend the selection. |
+| `Ctrl+Left`, `Ctrl+Right` | Move the query cursor by one word. Hold `Shift` to extend the selection. |
+| `Backspace`, `Delete` | Delete query text. |
+| `Ctrl+Backspace`, `Ctrl+Delete` | Delete one word. |
+| `Ctrl+A` | Select the query. |
+| `Ctrl+C`, `Ctrl+X`, `Ctrl+V` | Copy, cut, or paste query text. |
 
-Start typing to filter applications. Press `Enter` to launch the selected entry, or `Escape` to close the overlay.
+Click an application to select it. Double-click it to launch it, or to change its selection in multi-launch mode. The scroll wheel moves through the results. Drag inside the search field to select query text.
 
-Common shortcuts:
+## State and cache
 
-- `Up` / `Down`: move selection
-- `Page Up` / `Page Down`: move by a page of visible results
-- `Enter`: launch selected app
-- `Escape`: close
-- `Ctrl+P`: pin or unpin the selected app
-- `Shift+Up` / `Shift+Down`: move a pinned app within the pin list
-- `Ctrl+O`: toggle multi-launch mode
-- `Enter` in multi-launch mode: toggle the selected app
-- `Ctrl+Enter` in multi-launch mode: launch selected apps
-- `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V`: text selection and clipboard actions
-- `Left` / `Right`, `Home`, `End`, `Backspace`, `Delete`: edit the query
-- `Ctrl+Left` / `Ctrl+Right`: move by word
-- `Ctrl+Backspace` / `Ctrl+Delete`: delete by word
+Bifröst stores `pinned-apps` and `app-rankings` in `$XDG_STATE_HOME/bifrost`. If `XDG_STATE_HOME` is unset, it uses `$HOME/.local/state/bifrost`. If neither environment variable is available, it uses `.bifrost-state` in the current directory.
 
-Mouse input is also supported. Click a row to select it, double-click a row to launch it, and use the wheel to move through results.
-
-More detail is available in [Usage](docs/usage.md).
-
-## State
-
-Pinned apps and ranking data are stored under:
-
-- `$XDG_STATE_HOME/bifrost/`
-- `$HOME/.local/state/bifrost/`
-- `.bifrost-state/` when no home state path can be resolved
-
-The current state files are:
-
-- `pinned-apps`
-- `app-rankings`
-
-## Cache
-
-Bifröst caches decoded application icons under:
-
-- `$XDG_CACHE_HOME/bifrost/icons/`
-- `$HOME/.cache/bifrost/icons/` when `XDG_CACHE_HOME` is unset
-
-Bifröst replaces an entry when its source file or the configured icon size changes. You can delete the icon cache. Bifröst rebuilds each icon when it next needs the icon.
-
-## Development
-
-See [Development](docs/development.md) for the project layout, build notes, shader compilation, and implementation details.
+Decoded icons are cached in `$XDG_CACHE_HOME/bifrost/icons` or `$HOME/.cache/bifrost/icons`. Bifröst disables the persistent icon cache if neither cache path can be resolved. You can delete the cache at any time. Bifröst rebuilds entries as needed and replaces them when the source file or configured icon size changes.
 
 ## License
 
-This project is licensed under the Apache License 2.0. See [LICENSE](LICENSE).
-
-## Special Thanks
-
-Special thanks to the Lucide team for making good SVGs.
+Bifröst is licensed under the [Apache License 2.0](LICENSE). The built-in pin graphic uses the Lucide pin icon path.

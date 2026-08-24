@@ -1,31 +1,30 @@
-# Configuration
+# Configuration reference
 
-Bifröst loads a simple TOML-style config file at startup. Unknown sections and keys are ignored.
+Bifröst parses a small TOML-like configuration file at startup. It does not implement full TOML.
 
-Config lookup order:
+The parser accepts section headers, `key = value` assignments, quoted strings, booleans, decimal numbers, color strings, and comments that begin with `#` outside a quoted string.
 
-1. `$XDG_CONFIG_HOME/bifrost/config.toml`
-2. `$HOME/.config/bifrost/config.toml`
-3. `bifrost.toml` when no home config path can be resolved
+The following conditions select one configuration path:
 
-Start from the example:
+| Condition | Path |
+| --- | --- |
+| `XDG_CONFIG_HOME` is set and non-empty | `$XDG_CONFIG_HOME/bifrost/config.toml` |
+| Otherwise, `HOME` is set and non-empty | `$HOME/.config/bifrost/config.toml` |
+| Neither variable is available | `bifrost.toml` in the current directory |
 
-```sh
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost"
-cp config.example.toml "${XDG_CONFIG_HOME:-$HOME/.config}/bifrost/config.toml"
-```
+If the selected file is missing or unreadable, Bifröst uses its built-in defaults. It does not try the other paths. Invalid values, unknown keys, and unknown sections are ignored.
 
-Colors accept `"#RRGGBB"` and `"#RRGGBBAA"` strings. Most numeric values are pixel values unless their key ends in `_ms`.
+`config.example.toml` contains every key except the `selection_highlight_duration_ms` alias. Colors accept `"#RRGGBB"` and `"#RRGGBBAA"`. Keys ending in `_ms` use milliseconds. `panel_width_fraction` and `[window].background_tint` are unitless. Other numeric layout and offset values use pixels.
 
-## animation
+## `[animation]`
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `enabled` | bool | `true` | Enables or disables UI animation globally. |
-| `duration_ms` | number | `150` | Convenience duration applied to open fade, open slide, list, scroll, and multi-launch durations. |
+| `duration_ms` | number | `150` | Sets the open fade, open slide, list, scroll, and multi-launch durations. A later specific key overrides it. |
 | `background_tint_duration_ms` | number | `175` | Background tint fade-in duration. |
 | `close_duration_ms` | number | `100` | Close fade-out duration. |
-| `open_duration_ms` | number | `150` | Convenience duration applied to open fade and open slide. |
+| `open_duration_ms` | number | `150` | Sets the open fade and open slide durations. A later specific key overrides it. |
 | `open_fade_duration_ms` | number | `150` | Panel fade-in duration. |
 | `open_slide_duration_ms` | number | `225` | Panel slide-in duration. |
 | `list_duration_ms` | number | `225` | Result list population animation duration. |
@@ -36,28 +35,28 @@ Colors accept `"#RRGGBB"` and `"#RRGGBBAA"` strings. Most numeric values are pix
 | `frame_timeout_ms` | number | `1` | Wayland event timeout while animations are active. |
 | `open_offset_px` | number | `14` | Vertical open-slide offset. |
 
-## colours
+## `[colours]`
 
 The parser accepts both `[colours]` and `[colors]`.
 
-| Key | Default | Description |
-| --- | --- | --- |
-| `background_tint` | `"#1e2326"` | RGB tint color behind the panel. Alpha is controlled by `[window].background_tint`. |
-| `panel_fill` | `"#272e33"` | Main panel fill. |
-| `panel_border` | `"#4f5b58"` | Main panel border. |
-| `text_field_fill` | `"#2e383c"` | Search field fill. |
-| `text` | `"#d3c6aa"` | Query and result text. |
-| `placeholder` | `"#868d80"` | Search placeholder text. |
-| `text_selection` | `"#a7c08059"` | Query text selection highlight. |
-| `cursor` | `"#d3c6aa"` | Text cursor. |
-| `selected_fill` | `"#414b50f2"` | Selected result row fill. |
-| `match_highlight` | `"#3c4841"` | Highlight behind matched result text. |
-| `multi_launch_border` | `"#a7c080"` | Multi-launch selection marker border. |
-| `multi_launch_fill` | `"#a7c080d9"` | Multi-launch selection marker fill. |
-| `icon` | `"#d3c6aa"` | Built-in fallback icon color. |
-| `pin_icon` | `"#d3c6aa"` | Pin icon color. |
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `background_tint` | color | `"#1e2326"` | RGB tint behind the panel. `[window].background_tint` controls its opacity. |
+| `panel_fill` | color | `"#272e33"` | Main panel fill. |
+| `panel_border` | color | `"#4f5b58"` | Main panel border. |
+| `text_field_fill` | color | `"#2e383c"` | Search field fill. |
+| `text` | color | `"#d3c6aa"` | Query and result text. |
+| `placeholder` | color | `"#868d80"` | Search placeholder text. |
+| `text_selection` | color | `"#a7c08059"` | Query text selection highlight. |
+| `cursor` | color | `"#d3c6aa"` | Text cursor. |
+| `selected_fill` | color | `"#414b50f2"` | Selected result row fill. |
+| `match_highlight` | color | `"#3c4841"` | Highlight behind matched result text. |
+| `multi_launch_border` | color | `"#a7c080"` | Multi-launch selection marker border. |
+| `multi_launch_fill` | color | `"#a7c080d9"` | Multi-launch selection marker fill. |
+| `icon` | color | `"#d3c6aa"` | Built-in fallback icon. |
+| `pin_icon` | color | `"#d3c6aa"` | Pin icon. |
 
-## layout
+## `[layout]`
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -80,7 +79,7 @@ The parser accepts both `[colours]` and `[colors]`.
 | `multi_launch_marker_text_gap` | number | `10` | Space between multi-launch marker and row content. |
 | `multi_launch_marker_slide_offset` | number | `8` | Marker slide animation offset. |
 
-## text
+## `[text]`
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -88,7 +87,7 @@ The parser accepts both `[colours]` and `[colors]`.
 | `text_field_size` | number | `16` | Search field font size. |
 | `entry_size` | number | `15` | Result row font size. |
 
-## window
+## `[window]`
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
