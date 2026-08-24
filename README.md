@@ -2,6 +2,18 @@
 
 Bifröst is a Wayland application launcher. It opens as a layer-shell overlay, searches installed desktop applications, and renders its interface with Vulkan. Pinned applications appear first. Launch history ranks the remaining applications with a score that decays over time.
 
+## Measured performance
+
+Release build `93bcbd0` was measured on Linux 7.2 with FWM, RADV, a Radeon RX 9070-family GPU, and a Ryzen 9 9950X3D. These host-specific results are not cross-system guarantees.
+
+| Workload | Result |
+| --- | --- |
+| Startup to first Vulkan present | `23.31 ms` median warm-cache time (`25.38 ms` p95, 20 runs); `33.46 ms` with an empty Bifröst icon cache (`34.34 ms` p95, 10 runs) |
+| Resident memory after traversing the full application list | `52.8 MiB` RSS, `26.9 MiB` PSS, `23.4 MiB` USS |
+| 80 alternating wheel notches at 62.5 notches/s | `62.92 million` median user-space reference cycles and `54.45 million` retired instructions across all Bifröst threads, or about `786,000` reference cycles and `681,000` instructions per notch (20 runs) |
+
+Five separate three-second idle samples recorded zero user-space reference cycles: after animations finish, Bifröst blocks for Wayland events rather than polling. Startup reports process launch to the first `vkQueuePresentKHR` call, including dynamic loading and initialization. The interaction counter includes the complete input sequence and a 300 ms animation-settling interval. Reference cycles reduce clock-frequency sensitivity, but CPU architecture, drivers, compositor behavior, application count, and configuration still affect every result.
+
 ## Requirements
 
 Bifröst requires a Linux Wayland desktop with a compositor that supports `zwlr_layer_shell_v1`, a Vulkan implementation that can present to Wayland, and an installed TrueType or OpenType font.
