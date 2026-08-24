@@ -660,7 +660,7 @@ void App::dispatchWaylandEvents(int timeoutMilliseconds)
         pollCount = 2;
     }
 
-    const int pollResult = poll(polls.data(), pollCount, uiDirty ? 0 : timeoutMilliseconds);
+    const int pollResult = poll(polls.data(), pollCount, timeoutMilliseconds);
     if (pollResult <= 0) {
         wl_display_cancel_read(display);
         return;
