@@ -3,79 +3,166 @@
 #include "bifrost/texture_atlas.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
-#include <memory>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-#include <fontconfig/fontconfig.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
 namespace bifrost::ui {
 namespace {
 
-struct FcPatternDeleter {
-    void operator()(FcPattern* pattern) const
-    {
-        if (pattern != nullptr) {
-            FcPatternDestroy(pattern);
-        }
-    }
-};
+std::string lowercase(std::string value)
+{
+    std::ranges::transform(value, value.begin(), [](unsigned char character) {
+        return static_cast<char>(std::tolower(character));
+    });
+    return value;
+}
 
-struct FcFontSetDeleter {
-    void operator()(FcFontSet* set) const
-    {
-        if (set != nullptr) {
-            FcFontSetDestroy(set);
+void appendColonSeparatedPaths(std::vector<std::filesystem::path>& paths, std::string_view value)
+{
+    while (!value.empty()) {
+        const size_t separator = value.find(':');
+        const std::string_view path = value.substr(0, separator);
+        if (!path.empty()) {
+            paths.emplace_back(path);
+        }
+        if (separator == std::string_view::npos) {
+            break;
+        }
+        value.remove_prefix(separator + 1);
+    }
+}
+
+std::vector<std::filesystem::path> fontDirectories()
+{
+    std::vector<std::filesystem::path> directories;
+    const char* home = std::getenv("HOME");
+    if (const char* dataHome = std::getenv("XDG_DATA_HOME"); dataHome != nullptr && *dataHome != '\0') {
+        directories.emplace_back(std::filesystem::path(dataHome) / "fonts");
+    } else if (home != nullptr && *home != '\0') {
+        directories.emplace_back(std::filesystem::path(home) / ".local/share/fonts");
+    }
+    if (home != nullptr && *home != '\0') {
+        directories.emplace_back(std::filesystem::path(home) / ".fonts");
+    }
+
+    if (const char* dataDirectories = std::getenv("XDG_DATA_DIRS");
+        dataDirectories != nullptr && *dataDirectories != '\0') {
+        std::vector<std::filesystem::path> roots;
+        appendColonSeparatedPaths(roots, dataDirectories);
+        for (std::filesystem::path& root : roots) {
+            directories.push_back(std::move(root) / "fonts");
+        }
+    } else {
+        directories.emplace_back("/usr/local/share/fonts");
+        directories.emplace_back("/usr/share/fonts");
+    }
+    return directories;
+}
+
+int fontPreference(const std::filesystem::path& path)
+{
+    const std::string name = lowercase(path.filename().string());
+    int score = lowercase(path.extension().string()) == ".ttf" ? 0 : 100;
+
+    constexpr std::array preferredNames = {
+        "adwaitasans-regular.ttf",
+        "notosans-regular.ttf",
+        "dejavusans.ttf",
+        "liberationsans-regular.ttf",
+        "cantarell-vf.otf",
+    };
+    for (size_t index = 0; index < preferredNames.size(); ++index) {
+        if (name == preferredNames[index]) {
+            score -= 1000 - static_cast<int>(index);
+            break;
         }
     }
-};
+
+    const auto adjust = [&](std::string_view text, int amount) {
+        if (name.find(text) != std::string::npos) {
+            score += amount;
+        }
+    };
+    adjust("sans", -200);
+    adjust("regular", -80);
+    adjust("book", -60);
+    adjust("medium", -20);
+    adjust("mono", 300);
+    adjust("serif", 300);
+    adjust("bold", 250);
+    adjust("italic", 250);
+    adjust("oblique", 250);
+    adjust("thin", 150);
+    adjust("light", 100);
+    adjust("black", 250);
+    adjust("condensed", 100);
+    adjust("emoji", 500);
+    adjust("symbol", 500);
+    return score;
+}
+
+std::vector<std::filesystem::path> discoverFonts()
+{
+    std::vector<std::filesystem::path> paths;
+    std::unordered_set<std::string> seenPaths;
+    constexpr auto options = std::filesystem::directory_options::skip_permission_denied;
+    for (const std::filesystem::path& directory : fontDirectories()) {
+        std::error_code error;
+        std::filesystem::recursive_directory_iterator iterator(directory, options, error);
+        const std::filesystem::recursive_directory_iterator end;
+        while (!error && iterator != end) {
+            if (iterator->is_regular_file(error)) {
+                const std::string extension = lowercase(iterator->path().extension().string());
+                if ((extension == ".ttf" || extension == ".otf") &&
+                    seenPaths.insert(iterator->path().string()).second) {
+                    paths.push_back(iterator->path());
+                }
+            }
+            iterator.increment(error);
+        }
+    }
+
+    std::ranges::sort(paths, [](const std::filesystem::path& first, const std::filesystem::path& second) {
+        const int firstPreference = fontPreference(first);
+        const int secondPreference = fontPreference(second);
+        if (firstPreference != secondPreference) {
+            return firstPreference < secondPreference;
+        }
+        return first.string() < second.string();
+    });
+    return paths;
+}
 
 struct FontFace {
-    std::string path;
+    std::filesystem::path path;
     FT_Face face = nullptr;
 };
 
 struct FontResources {
     FT_Library library = nullptr;
     std::vector<FontFace> faces;
+    std::unordered_map<uint32_t, uint32_t> faceIndexByCodepoint;
 
     FontResources()
     {
         if (FT_Init_FreeType(&library) != 0) {
             return;
         }
-
-        FcInit();
-        std::unique_ptr<FcPattern, FcPatternDeleter> pattern(FcNameParse(reinterpret_cast<const FcChar8*>("sans")));
-        if (pattern == nullptr) {
-            return;
-        }
-        FcConfigSubstitute(nullptr, pattern.get(), FcMatchPattern);
-        FcDefaultSubstitute(pattern.get());
-
-        FcResult result = FcResultNoMatch;
-        std::unique_ptr<FcFontSet, FcFontSetDeleter> sorted(FcFontSort(nullptr, pattern.get(), FcTrue, nullptr, &result));
-        if (sorted == nullptr) {
-            return;
-        }
-
-        std::unordered_set<std::string> seenPaths;
-        for (int i = 0; i < sorted->nfont; ++i) {
-            FcChar8* file = nullptr;
-            if (FcPatternGetString(sorted->fonts[i], FC_FILE, 0, &file) != FcResultMatch) {
-                continue;
-            }
-
-            std::string path = reinterpret_cast<const char*>(file);
-            if (seenPaths.insert(path).second) {
-                faces.push_back({.path = std::move(path)});
-            }
+        for (std::filesystem::path& path : discoverFonts()) {
+            faces.push_back({.path = std::move(path)});
         }
     }
 
@@ -105,7 +192,6 @@ struct FontResources {
 
     [[nodiscard]] std::pair<FT_Face, uint32_t> faceForCodepoint(uint32_t codepoint)
     {
-        static std::unordered_map<uint32_t, uint32_t> faceIndexByCodepoint;
         if (const auto cached = faceIndexByCodepoint.find(codepoint); cached != faceIndexByCodepoint.end()) {
             const uint32_t faceIndex = cached->second;
             if (loadFace(faceIndex)) {
@@ -169,6 +255,11 @@ struct Utf8Codepoint {
     size_t end = 0;
 };
 
+enum class GlyphContent {
+    metrics,
+    bitmap,
+};
+
 [[nodiscard]] bool isContinuationByte(unsigned char value)
 {
     return (value & 0xc0u) == 0x80u;
@@ -223,18 +314,26 @@ struct Utf8Codepoint {
            static_cast<uint64_t>(codepoint & 0x1fffffu);
 }
 
-[[nodiscard]] const CachedGlyph* cachedGlyph(FT_Face face, uint32_t faceIndex, float size, uint32_t codepoint, int loadFlags)
+[[nodiscard]] const CachedGlyph* cachedGlyph(
+    FT_Face face,
+    uint32_t faceIndex,
+    float size,
+    uint32_t codepoint,
+    GlyphContent content
+)
 {
     static std::unordered_map<uint64_t, CachedGlyph> renderedGlyphs;
     static std::unordered_map<uint64_t, CachedGlyph> metricGlyphs;
 
     const uint32_t pixelSize = fontPixelSize(size);
-    auto& cache = loadFlags == FT_LOAD_RENDER ? renderedGlyphs : metricGlyphs;
+    const bool render = content == GlyphContent::bitmap;
+    auto& cache = render ? renderedGlyphs : metricGlyphs;
     const uint64_t key = glyphCacheKey(pixelSize, faceIndex, codepoint);
     if (const auto cached = cache.find(key); cached != cache.end()) {
         return &cached->second;
     }
 
+    const int loadFlags = render ? FT_LOAD_RENDER : FT_LOAD_DEFAULT;
     if (!setFontSize(face, size) || FT_Load_Char(face, codepoint, loadFlags) != 0) {
         return nullptr;
     }
@@ -247,7 +346,7 @@ struct Utf8Codepoint {
         .alpha = {},
     };
 
-    if (loadFlags == FT_LOAD_RENDER) {
+    if (render) {
         const FT_Bitmap& bitmap = glyph->bitmap;
         cached.width = bitmap.width;
         cached.rows = bitmap.rows;
@@ -294,7 +393,13 @@ struct Utf8Codepoint {
             if (face == nullptr) {
                 continue;
             }
-            const CachedGlyph* glyph = cachedGlyph(face, faceIndex, style.size, character, FT_LOAD_RENDER);
+            const CachedGlyph* glyph = cachedGlyph(
+                face,
+                faceIndex,
+                style.size,
+                character,
+                GlyphContent::bitmap
+            );
             if (glyph == nullptr || glyph->rows == 0) {
                 continue;
             }
@@ -350,7 +455,13 @@ float textWidth(std::string_view value, TextStyle style, size_t endIndex)
         if (face == nullptr) {
             continue;
         }
-        const CachedGlyph* glyph = cachedGlyph(face, faceIndex, style.size, codepoint.value, FT_LOAD_DEFAULT);
+        const CachedGlyph* glyph = cachedGlyph(
+            face,
+            faceIndex,
+            style.size,
+            codepoint.value,
+            GlyphContent::metrics
+        );
         if (glyph != nullptr) {
             width += glyph->advance;
         }
@@ -374,7 +485,13 @@ size_t textIndexAtOffset(std::string_view value, float offset, TextStyle style)
         const Utf8Codepoint codepoint = nextCodepoint(value, i);
         float advance = 0.0f;
         auto [face, faceIndex] = font.faceForCodepoint(codepoint.value);
-        const CachedGlyph* glyph = face == nullptr ? nullptr : cachedGlyph(face, faceIndex, style.size, codepoint.value, FT_LOAD_DEFAULT);
+        const CachedGlyph* glyph = face == nullptr ? nullptr : cachedGlyph(
+            face,
+            faceIndex,
+            style.size,
+            codepoint.value,
+            GlyphContent::metrics
+        );
         if (glyph != nullptr) {
             advance = glyph->advance;
         }
@@ -470,7 +587,13 @@ void Canvas::clippedText(Rect bounds, float startX, std::string_view value, Text
         i = codepoint.end;
 
         auto [face, faceIndex] = font.faceForCodepoint(codepoint.value);
-        const CachedGlyph* glyph = face == nullptr ? nullptr : cachedGlyph(face, faceIndex, style.size, codepoint.value, FT_LOAD_RENDER);
+        const CachedGlyph* glyph = face == nullptr ? nullptr : cachedGlyph(
+            face,
+            faceIndex,
+            style.size,
+            codepoint.value,
+            GlyphContent::bitmap
+        );
         if (glyph == nullptr) {
             continue;
         }
