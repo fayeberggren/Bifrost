@@ -278,21 +278,42 @@ float App::animatedListScrollOffset() const
     return listScrollAnimationStartOffset * (1.0f - listScrollProgress());
 }
 
-float App::selectionHighlightProgress() const
-{
-    return smoothAnimationProgress(selectionHighlightAnimationStart, selectionHighlightAnimationDuration);
-}
-
 bool App::selectionHighlightAnimationActive() const
 {
     return animationActive(selectionHighlightAnimationStart, selectionHighlightAnimationDuration);
 }
 
+App::SelectionHighlightSample App::selectionHighlightSample() const
+{
+    const float progress = animationProgress(selectionHighlightAnimationStart, selectionHighlightAnimationDuration);
+    if (progress >= 1.0f) {
+        return {.y = selectionHighlightAnimationTargetY};
+    }
+
+    const float durationSeconds = std::chrono::duration<float>(selectionHighlightAnimationDuration).count();
+    const float progressSquared = progress * progress;
+    const float progressCubed = progressSquared * progress;
+    const float startWeight = 2.0f * progressCubed - 3.0f * progressSquared + 1.0f;
+    const float velocityWeight = progressCubed - 2.0f * progressSquared + progress;
+    const float targetWeight = -2.0f * progressCubed + 3.0f * progressSquared;
+    const float startVelocityDistance = selectionHighlightAnimationStartVelocity * durationSeconds;
+
+    const float derivativeByProgress =
+        (6.0f * progressSquared - 6.0f * progress) * selectionHighlightAnimationStartY +
+        (3.0f * progressSquared - 4.0f * progress + 1.0f) * startVelocityDistance +
+        (-6.0f * progressSquared + 6.0f * progress) * selectionHighlightAnimationTargetY;
+
+    return {
+        .y = startWeight * selectionHighlightAnimationStartY +
+             velocityWeight * startVelocityDistance +
+             targetWeight * selectionHighlightAnimationTargetY,
+        .velocity = derivativeByProgress / durationSeconds,
+    };
+}
+
 float App::animatedSelectionHighlightY() const
 {
-    const float progress = selectionHighlightProgress();
-    return selectionHighlightAnimationStartY +
-           (selectionHighlightAnimationTargetY - selectionHighlightAnimationStartY) * progress;
+    return selectionHighlightSample().y;
 }
 
 float App::multiLaunchModeProgress() const
@@ -600,21 +621,35 @@ void App::rebuildUi()
     if (hasSelectedRow) {
         const float targetY = finalRowY(selectedRow);
         if (lastAnimatedSelectedDesktopEntryIndex != selectedDesktopEntryIndex) {
+            SelectionHighlightSample start = selectionHighlightSample();
             const auto retargetedAt = std::chrono::steady_clock::now();
-            const float startY = animatedSelectionHighlightY();
             const auto configuredDuration = animationSettings().selection_duration;
-            const auto retargetInterval = std::chrono::duration_cast<std::chrono::milliseconds>(
-                retargetedAt - selectionHighlightAnimationStart
-            );
-            selectionHighlightAnimationDuration = configuredDuration > std::chrono::milliseconds{0}
-                ? std::min(configuredDuration, std::max(retargetInterval, std::chrono::milliseconds{1}))
-                : std::chrono::milliseconds{0};
-            selectionHighlightAnimationStartY = startY;
+            const float displacement = targetY - start.y;
+            if (displacement == 0.0f || displacement * start.velocity < 0.0f) {
+                start.velocity = 0.0f;
+            }
+
+            selectionHighlightAnimationDuration = configuredDuration;
+            if (configuredDuration > std::chrono::milliseconds{0} && start.velocity != 0.0f) {
+                // A cubic with zero velocity at the target stays monotonic while v0*T <= 3*distance.
+                const float monotonicDurationSeconds = 3.0f * std::abs(displacement / start.velocity);
+                const auto monotonicDuration = std::max(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::duration<float>{monotonicDurationSeconds}
+                    ),
+                    std::chrono::milliseconds{1}
+                );
+                selectionHighlightAnimationDuration = std::min(configuredDuration, monotonicDuration);
+            }
+
+            selectionHighlightAnimationStartY = start.y;
+            selectionHighlightAnimationStartVelocity = start.velocity;
             selectionHighlightAnimationTargetY = targetY;
             selectionHighlightAnimationStart = retargetedAt;
             lastAnimatedSelectedDesktopEntryIndex = selectedDesktopEntryIndex;
         } else if (!selectionHighlightAnimationActive()) {
             selectionHighlightAnimationStartY = targetY;
+            selectionHighlightAnimationStartVelocity = 0.0f;
             selectionHighlightAnimationTargetY = targetY;
         }
 

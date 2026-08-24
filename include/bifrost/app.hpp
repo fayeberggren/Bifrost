@@ -51,6 +51,11 @@ private:
         bool hasValue120 = false;
     };
 
+    struct SelectionHighlightSample {
+        float y = 0.0f;
+        float velocity = 0.0f;
+    };
+
     wl_display* display = nullptr;
     wl_registry* registry = nullptr;
     wl_compositor* compositor = nullptr;
@@ -114,6 +119,7 @@ private:
     size_t lastAnimatedSelectedDesktopEntryIndex = 0;
     float listScrollAnimationStartOffset = 0.0f;
     float selectionHighlightAnimationStartY = 0.0f;
+    float selectionHighlightAnimationStartVelocity = 0.0f;
     float selectionHighlightAnimationTargetY = 0.0f;
     float closeFadeOutStartBackgroundOpacity = 1.0f;
     float multiLaunchModeAnimationStartProgress = 0.0f;
@@ -322,7 +328,7 @@ private:
     [[nodiscard]] float listScrollProgress() const;
     [[nodiscard]] bool listScrollAnimationActive() const;
     [[nodiscard]] float animatedListScrollOffset() const;
-    [[nodiscard]] float selectionHighlightProgress() const;
+    [[nodiscard]] SelectionHighlightSample selectionHighlightSample() const;
     [[nodiscard]] bool selectionHighlightAnimationActive() const;
     [[nodiscard]] float animatedSelectionHighlightY() const;
     [[nodiscard]] float multiLaunchModeProgress() const;
